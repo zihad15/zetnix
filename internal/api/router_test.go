@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zetnix/zetnix/internal/auth"
 	"github.com/zetnix/zetnix/internal/config"
 	"github.com/zetnix/zetnix/internal/driver"
 	"github.com/zetnix/zetnix/internal/driver/demo"
@@ -156,5 +157,140 @@ func TestBuiltInAuthMiddleware(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 with session cookie, got %d", rec.Code)
+	}
+}
+
+func TestNamespaceAndRoleRBAC(t *testing.T) {
+	d := demo.New()
+	mgr := driver.NewManager(d, "demo", "", nil)
+	usersFile := t.TempDir() + "/users.json"
+	store, err := auth.NewStore(usersFile, "admin", "admin-pass")
+	if err != nil {
+		t.Fatalf("NewStore error: %v", err)
+	}
+	h := NewServerWithStore(config.Config{UsersFile: usersFile, AuthUser: "admin", AuthPass: "admin-pass"}, mgr, store, nil)
+
+	login := func(username, password string) *http.Cookie {
+		body := bytes.NewBufferString(`{"username":"` + username + `","password":"` + password + `"}`)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", body))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("login %s failed: code=%d body=%s", username, rec.Code, rec.Body.String())
+		}
+		cookies := rec.Result().Cookies()
+		if len(cookies) == 0 {
+			t.Fatalf("no session cookie returned for %s", username)
+		}
+		return cookies[0]
+	}
+
+	reqWithCookie := func(method, path, payload string, c *http.Cookie) *httptest.ResponseRecorder {
+		var bodyReader *bytes.Buffer
+		if payload != "" {
+			bodyReader = bytes.NewBufferString(payload)
+		} else {
+			bodyReader = &bytes.Buffer{}
+		}
+		req := httptest.NewRequest(method, path, bodyReader)
+		if c != nil {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	adminCookie := login("admin", "admin-pass")
+
+	// Admin creates a developer locked to "staging" and a viewer locked to "production"
+	if rec := reqWithCookie(http.MethodPost, "/api/v1/users",
+		`{"username":"alice","password":"alice-pass","role":"developer","namespaces":["staging"]}`, adminCookie); rec.Code != http.StatusOK {
+		t.Fatalf("create alice failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := reqWithCookie(http.MethodPost, "/api/v1/users",
+		`{"username":"bob","password":"bob-pass","role":"viewer","namespaces":["production"]}`, adminCookie); rec.Code != http.StatusOK {
+		t.Fatalf("create bob failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	aliceCookie := login("alice", "alice-pass")
+	bobCookie := login("bob", "bob-pass")
+
+	// Developer snapshot with namespace=all only returns permitted namespaces ("staging") and no nodes
+	rec := reqWithCookie(http.MethodGet, "/api/v1/snapshot?namespace=all", "", aliceCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("alice snapshot failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var aliceSnap clusterSnapshot
+	if err := json.Unmarshal(rec.Body.Bytes(), &aliceSnap); err != nil {
+		t.Fatalf("unmarshal alice snapshot: %v", err)
+	}
+	if len(aliceSnap.Nodes) != 0 {
+		t.Fatalf("expected 0 nodes for developer, got %d", len(aliceSnap.Nodes))
+	}
+	if len(aliceSnap.Namespaces) != 1 || aliceSnap.Namespaces[0].Name != "staging" {
+		t.Fatalf("expected only [staging] namespaces for alice, got %+v", aliceSnap.Namespaces)
+	}
+	for _, p := range aliceSnap.Pods {
+		if p.Namespace != "staging" {
+			t.Fatalf("leaked unauthorized pod namespace %q to alice", p.Namespace)
+		}
+	}
+
+	// Developer blocked from unauthorized namespaces, cluster-admin endpoints, and user admin API
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodGet, "/api/v1/snapshot?namespace=production", ""},
+		{http.MethodGet, "/api/v1/nodes", ""},
+		{http.MethodGet, "/api/v1/users", ""},
+		{http.MethodPost, "/api/v1/namespaces", `{"name":"team-x"}`},
+		{http.MethodPost, "/api/v1/cluster/switch", `{"id":"demo"}`},
+		{http.MethodPost, "/api/v1/demo/chaos", ""},
+		{http.MethodGet, "/api/v1/pods/production/edge-gateway/logs?follow=false", ""},
+		{http.MethodPost, "/api/v1/workloads/scale", `{"kind":"Deployment","namespace":"production","name":"edge-gateway","replicas":2}`},
+		{http.MethodPost, "/api/v1/yaml/apply", `{"yaml":"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: bad\n  namespace: production\ndata:\n  a: b"}`},
+		{http.MethodPost, "/api/v1/yaml/apply", `{"yaml":"apiVersion: v1\nkind: Namespace\nmetadata:\n  name: hack"}`},
+	} {
+		r := reqWithCookie(tc.method, tc.path, tc.body, aliceCookie)
+		if r.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for alice on %s %s, got %d (%s)", tc.method, tc.path, r.Code, r.Body.String())
+		}
+	}
+
+	// Developer CAN apply YAML and inspect resources inside permitted "staging"
+	rec = reqWithCookie(http.MethodPost, "/api/v1/yaml/apply",
+		`{"yaml":"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: staging-ok\n  namespace: staging\ndata:\n  env: dev"}`, aliceCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected alice to apply ConfigMap in staging, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Viewer CAN read production, CANNOT mutate or exec
+	rec = reqWithCookie(http.MethodGet, "/api/v1/snapshot?namespace=production", "", bobCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected bob to read production snapshot, got %d", rec.Code)
+	}
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodPost, "/api/v1/workloads/scale", `{"kind":"Deployment","namespace":"production","name":"edge-gateway","replicas":2}`},
+		{http.MethodPost, "/api/v1/workloads/restart", `{"kind":"Deployment","namespace":"production","name":"edge-gateway"}`},
+		{http.MethodDelete, "/api/v1/resources?kind=Deployment&namespace=production&name=edge-gateway", ""},
+		{http.MethodPost, "/api/v1/yaml/apply", `{"yaml":"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: ro\n  namespace: production\ndata:\n  k: v"}`},
+		{http.MethodGet, "/api/v1/pods/production/edge-gateway/exec", ""},
+	} {
+		r := reqWithCookie(tc.method, tc.path, tc.body, bobCookie)
+		if r.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for viewer bob on %s %s, got %d (%s)", tc.method, tc.path, r.Code, r.Body.String())
+		}
+	}
+
+	// Admin can list and delete users
+	rec = reqWithCookie(http.MethodDelete, "/api/v1/users/bob", "", adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected admin to delete bob, got %d (%s)", rec.Code, rec.Body.String())
 	}
 }

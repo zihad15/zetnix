@@ -14,6 +14,9 @@ import type {
   SecretSummary,
   ServiceSummary,
   TopologyGraph,
+  UserRecord,
+  UserRole,
+  UsersListResponse,
   WorkloadSummary,
 } from '../types/k8s'
 
@@ -39,7 +42,13 @@ const nsQuery = (ns: string) => encodeURIComponent(ns || 'all')
 export const api = {
   authStatus: () => req<AuthStatus>('/api/v1/auth/status'),
   login: (username: string, password: string) =>
-    req<{ authenticated: boolean; user: string }>('/api/v1/auth/login', {
+    req<{
+      authenticated: boolean
+      user: string
+      role?: UserRole
+      allowedNamespaces?: string[]
+      persistentUsers?: boolean
+    }>('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
@@ -47,6 +56,17 @@ export const api = {
     req<{ authenticated: boolean }>('/api/v1/auth/logout', {
       method: 'POST',
     }),
+  listUsers: () => req<UsersListResponse>('/api/v1/users'),
+  upsertUser: (payload: { username: string; password?: string; role: UserRole; namespaces: string[] }) =>
+    req<{ user: UserRecord; users: UserRecord[]; persistent: boolean }>('/api/v1/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteUser: (username: string) =>
+    req<{ deleted: boolean; users: UserRecord[]; persistent: boolean }>(
+      `/api/v1/users/${encodeURIComponent(username)}`,
+      { method: 'DELETE' },
+    ),
   snapshot: (ns: string) => req<ClusterSnapshot>(`/api/v1/snapshot?namespace=${nsQuery(ns)}`),
   clusterStatus: () => req<ClusterStatus>('/api/v1/cluster'),
   switchCluster: (id: string) =>

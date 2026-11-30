@@ -41,7 +41,7 @@ export function NetworkingView({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className={`border-b text-[11px] uppercase ${headCls}`}>
+              <tr className={`border-b text-[11px] uppercase whitespace-nowrap ${headCls}`}>
                 <th className="py-3 px-4">Route Name</th>
                 <th className="py-3 px-3">Namespace</th>
                 <th className="py-3 px-3">Hosts</th>
@@ -94,7 +94,7 @@ export function NetworkingView({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className={`border-b text-[11px] uppercase ${headCls}`}>
+              <tr className={`border-b text-[11px] uppercase whitespace-nowrap ${headCls}`}>
                 <th className="py-3 px-4">Service</th>
                 <th className="py-3 px-3">Namespace</th>
                 <th className="py-3 px-3">Type</th>
@@ -139,6 +139,7 @@ export function StorageAndConfigView({
   secrets,
   activeNamespace,
   dark,
+  canWrite = true,
   onInspect,
   onCreateManifest,
 }: {
@@ -147,6 +148,7 @@ export function StorageAndConfigView({
   secrets: SecretSummary[]
   activeNamespace: string
   dark: boolean
+  canWrite?: boolean
   onInspect: (res: InspectedResource) => void
   onCreateManifest: (yaml: string) => void
 }) {
@@ -195,20 +197,22 @@ stringData:
   return (
     <div className="space-y-6">
       <div className={cardCls}>
-        <div className={`px-4 py-3 border-b flex items-center justify-between ${dark ? 'border-slate-800/80' : 'border-slate-200'}`}>
+        <div className={`px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2 ${dark ? 'border-slate-800/80' : 'border-slate-200'}`}>
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-orange-500">
             <HardDrive className="w-4 h-4" />
             Persistent Volume Claims ({pvcs.length})
           </div>
-          <button onClick={() => onCreateManifest(pvcTemplate)} className={btnCls}>
-            <Plus className="w-3.5 h-3.5" />
-            New PVC
-          </button>
+          {canWrite && (
+            <button onClick={() => onCreateManifest(pvcTemplate)} className={btnCls}>
+              <Plus className="w-3.5 h-3.5" />
+              New PVC
+            </button>
+          )}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className={`border-b text-[11px] uppercase ${headCls}`}>
+              <tr className={`border-b text-[11px] uppercase whitespace-nowrap ${headCls}`}>
                 <th className="py-3 px-4">PVC Name</th>
                 <th className="py-3 px-3">Namespace</th>
                 <th className="py-3 px-3">Status</th>
@@ -249,10 +253,12 @@ stringData:
             <span className="text-xs font-bold uppercase tracking-wider text-cyan-500">
               ConfigMaps ({configMaps.length})
             </span>
-            <button onClick={() => onCreateManifest(configMapTemplate)} className={btnCls}>
-              <Plus className="w-3.5 h-3.5" />
-              New ConfigMap
-            </button>
+            {canWrite && (
+              <button onClick={() => onCreateManifest(configMapTemplate)} className={btnCls}>
+                <Plus className="w-3.5 h-3.5" />
+                New ConfigMap
+              </button>
+            )}
           </div>
           <div className={`divide-y text-xs ${divCls}`}>
             {configMaps.map((cm) => (
@@ -279,10 +285,12 @@ stringData:
               <KeyRound className="w-4 h-4" />
               Secrets ({secrets.length})
             </span>
-            <button onClick={() => onCreateManifest(secretTemplate)} className={btnCls}>
-              <Plus className="w-3.5 h-3.5" />
-              New Secret
-            </button>
+            {canWrite && (
+              <button onClick={() => onCreateManifest(secretTemplate)} className={btnCls}>
+                <Plus className="w-3.5 h-3.5" />
+                New Secret
+              </button>
+            )}
           </div>
           <div className={`divide-y text-xs ${divCls}`}>
             {secrets.map((sec) => (
@@ -399,7 +407,7 @@ export function EventsView({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className={`flex items-center gap-2 text-xs font-bold uppercase tracking-wider ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
           <Radio className="w-4 h-4 text-cyan-500" />
           Cluster Event Log ({list.length})
@@ -423,19 +431,19 @@ export function EventsView({
           <div
             key={ev.id}
             onClick={() => ev.involvedKind && ev.involvedName && onInspect({ kind: ev.involvedKind, namespace: ev.namespace, name: ev.involvedName })}
-            className={`p-4 cursor-pointer flex items-start justify-between gap-4 ${dark ? 'hover:bg-slate-800/35' : 'hover:bg-slate-50'}`}
+            className={`p-3.5 sm:p-4 cursor-pointer flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4 ${dark ? 'hover:bg-slate-800/35' : 'hover:bg-slate-50'}`}
           >
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={ev.type} />
                 <span className="font-mono text-xs font-bold">{ev.reason}</span>
                 <KindBadge kind={ev.involvedKind} />
-                <span className={`font-mono text-xs ${dark ? 'text-cyan-300' : 'text-cyan-700'}`}>{ev.involvedName}</span>
+                <span className={`font-mono text-xs break-all ${dark ? 'text-cyan-300' : 'text-cyan-700'}`}>{ev.involvedName}</span>
                 <span className="font-mono text-[11px] text-slate-500">({ev.namespace})</span>
               </div>
-              <p className={`text-xs ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{ev.message}</p>
+              <p className={`text-xs break-words ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{ev.message}</p>
             </div>
-            <div className="shrink-0 text-right font-mono text-xs text-slate-400">
+            <div className="shrink-0 flex sm:block items-center gap-2 sm:text-right font-mono text-xs text-slate-400">
               <div>{formatAge(ev.lastTimestamp)}</div>
               <div className="text-[10px] text-slate-500">x{ev.count || 1}</div>
             </div>

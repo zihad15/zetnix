@@ -28,7 +28,7 @@ Zetnix compiles the entire React frontend and Go control-plane backend into a **
   - **Kubeconfig File / YAML**: Switch contexts from `~/.kube/config`, upload a `.yaml`/`config` file, or paste kubeconfig YAML in memory.
   - **API URL + Token**: Connect directly using a Kubernetes API endpoint and ServiceAccount Bearer Token.
   - **Built-in Demo Sandbox (`--demo`)**: Self-contained interactive Kubernetes simulator with realistic metrics, live logs, simulated container shell, and a Chaos trigger for testing or demos without a cluster.
-- **Optional Built-in Authentication**: Protect public VPS deployments with `--auth-pass` / `ZETNIX_AUTH_PASS` (HMAC-SHA256 `HttpOnly` session cookies + login screen).
+- **Built-in Login & OpenShift-Style Namespace RBAC**: Multi-user authentication (`admin`, `developer`, `viewer` roles) with bcrypt password hashes, `HttpOnly` HMAC-SHA256 session cookies, and server-side namespace scoping (including wildcards like `team-*`). Non-admin users only see and operate inside their assigned namespaces, with an integrated **Users & Access** management console and optional persistent JSON storage via `--users-file` / `ZETNIX_USERS_FILE`.
 
 ---
 
@@ -114,58 +114,32 @@ Running Zetnix directly on the same VPS or inside the Kubernetes cluster elimina
   ```bash
   git pull
   make build
-  ZETNIX_AUTH_USER=admin ZETNIX_AUTH_PASS="replace-with-a-strong-password" \
+  ZETNIX_AUTH_USER=admin \
+  ZETNIX_AUTH_PASS="replace-with-a-strong-password" \
+  ZETNIX_USERS_FILE=/var/lib/zetnix/users.json \
     ./bin/zetnix --addr 127.0.0.1:9090
   ```
 
-### Option A: Single Binary on Linux VPS + HTTPS Reverse Proxy
+### Option A: Systemd Service on Linux VPS + HTTPS Reverse Proxy (Recommended)
 
-Cross-compile the static Linux binary (`amd64`) with the embedded UI:
+Running Zetnix directly as a host `systemd` service keeps the control plane completely independent of cluster workloads—even if pods, Ingress/Traefik, or deployments are restarted or deleted, the Zetnix UI stays online.
 
-```bash
-make cross-linux
-```
+Pre-built service templates, env config (`chmod 0600`), reverse-proxy snippets, and an installer script live in [`deploy/systemd/`](deploy/systemd/):
 
-Copy `bin/zetnix-linux-amd64` to your VPS and bind it to loopback (`127.0.0.1`) with authentication enabled:
+- **Automated install on the VPS** (cross-compile `make cross-linux` first or build natively on the host):
+  ```bash
+  sudo bash deploy/systemd/install.sh
+  ```
+  The installer copies `/usr/local/bin/zetnix`, creates `/etc/zetnix/zetnix.env` with a generated bootstrap admin password (`chmod 0600`), enables `ZETNIX_USERS_FILE=/var/lib/zetnix/users.json`, and starts `zetnix.service`.
 
-```bash
-sudo install -m 0755 zetnix-linux-amd64 /usr/local/bin/zetnix
+- **Manual cross-compile from your workstation**:
+  ```bash
+  make cross-linux
+  scp bin/zetnix-linux-amd64 deploy/systemd/zetnix.service deploy/systemd/zetnix.env.example root@<vps-ip>:/tmp/
+  ```
+  Then install [`deploy/systemd/zetnix.service`](deploy/systemd/zetnix.service) to `/etc/systemd/system/zetnix.service` and [`deploy/systemd/zetnix.env.example`](deploy/systemd/zetnix.env.example) to `/etc/zetnix/zetnix.env` (`chmod 600`).
 
-ZETNIX_AUTH_USER=admin \
-ZETNIX_AUTH_PASS="replace-with-a-strong-password" \
-ZETNIX_ALLOW_KUBECONFIG_UPLOAD=false \
-  /usr/local/bin/zetnix --addr 127.0.0.1:9090 --kubeconfig /root/.kube/config
-```
-
-Example **systemd** unit (`/etc/systemd/system/zetnix.service`):
-
-```ini
-[Unit]
-Description=Zetnix Kubernetes Control Plane
-After=network.target
-
-[Service]
-Type=simple
-Environment=ZETNIX_ADDR=127.0.0.1:9090
-Environment=ZETNIX_KUBECONFIG=/root/.kube/config
-Environment=ZETNIX_AUTH_USER=admin
-Environment=ZETNIX_AUTH_PASS=replace-with-a-strong-password
-Environment=ZETNIX_ALLOW_KUBECONFIG_UPLOAD=false
-ExecStart=/usr/local/bin/zetnix
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Then front `127.0.0.1:9090` with **Caddy** (`/etc/caddy/Caddyfile`) for automatic HTTPS, SSE, and WebSocket support:
-
-```caddyfile
-zetnix.example.com {
-    reverse_proxy 127.0.0.1:9090
-}
-```
+Then front `127.0.0.1:9090` with **Caddy** ([`deploy/systemd/Caddyfile.example`](deploy/systemd/Caddyfile.example)) or **Nginx** ([`deploy/systemd/nginx.conf.example`](deploy/systemd/nginx.conf.example)) for HTTPS, SSE watch/log streaming, and WebSocket terminal upgrades.
 
 ### Option B: Deploy In-Cluster (`k3s` / `k3d` / `kubeadm`)
 
@@ -207,8 +181,19 @@ All CLI flags have corresponding environment variables:
 | `--allow-kubeconfig-upload` | `ZETNIX_ALLOW_KUBECONFIG_UPLOAD` | `true` | Allow connecting clusters via UI (SSH/Kubeconfig/Token) |
 | `--cluster-name` | `ZETNIX_CLUSTER_NAME` | `""` | Custom display label for the initial cluster |
 | `--static-dir` | `ZETNIX_STATIC_DIR` | `""` | Serve UI assets from disk instead of embedded bundle |
-| `--auth-user` | `ZETNIX_AUTH_USER` | `admin` | Username when built-in login protection is enabled |
-| `--auth-pass` | `ZETNIX_AUTH_PASS` | `""` | Password/token protecting API & UI (disabled when empty) |
+| `--auth-user` | `ZETNIX_AUTH_USER` | `admin` | Bootstrap admin username when built-in login protection is enabled |
+| `--auth-pass` | `ZETNIX_AUTH_PASS` | `""` | Bootstrap admin password/token protecting API & UI |
+| `--users-file` | `ZETNIX_USERS_FILE` | `""` | Path to persistent bcrypt user & namespace RBAC store JSON file (`0600`) |
+
+### Multi-User Roles & Namespace Scoping (RBAC)
+
+When signed in as an `admin`, open **Users & Access** in the sidebar to create or update accounts with per-namespace rules (exact names or wildcards such as `team-*` or `*`):
+
+| Role | Scope & Permissions |
+|---|---|
+| `admin` | Full cluster access across all namespaces, Nodes & Compute, Cluster Switcher, Namespace creation, and User RBAC management |
+| `developer` | Inspect, deploy YAML, scale/restart/delete workloads, manage ConfigMaps/Secrets/PVCs, stream Logs, and open Web Terminals strictly within assigned namespaces |
+| `viewer` | Read-only observability (`Topology`, `Workloads`, `Pods`, `Logs`, `Events`, read-only YAML) strictly within assigned namespaces; mutations and Shell execution return `403 Forbidden` |
 
 ---
 
@@ -217,9 +202,10 @@ All CLI flags have corresponding environment variables:
 | Method & Path | Purpose |
 |---|---|
 | `GET /api/v1/health` | Health check and Zetnix version |
-| `GET /api/v1/auth/status` | Check whether login gate is active |
+| `GET /api/v1/auth/status` | Check session state, active role, and permitted namespaces |
 | `POST /api/v1/auth/login` | Issue `HttpOnly` HMAC-signed session cookie |
 | `POST /api/v1/auth/logout` | Clear session cookie |
+| `GET / POST / DELETE /api/v1/users` | Admin-only user & namespace RBAC management |
 | `GET /api/v1/snapshot?namespace=...` | Consolidated cluster snapshot (nodes, pods, workloads, topology, overview, events) |
 | `GET /api/v1/cluster` | Active cluster status and available contexts |
 | `POST /api/v1/cluster/switch` | Switch active cluster context |
@@ -265,7 +251,8 @@ make build
 ## Security Notes
 
 - Uploaded kubeconfigs, SSH passwords/private keys, and Bearer tokens used in dynamic cluster connections are kept **in memory only** and are never written to disk.
-- When exposing Zetnix beyond localhost, always set `ZETNIX_AUTH_PASS` (or place Zetnix behind an authenticating HTTPS reverse proxy) and consider setting `ZETNIX_ALLOW_KUBECONFIG_UPLOAD=false` if only the cluster's ServiceAccount/kubeconfig should be accessible.
+- When exposing Zetnix beyond localhost, set `ZETNIX_AUTH_PASS` and `ZETNIX_USERS_FILE` (or place Zetnix behind an authenticating HTTPS reverse proxy), and consider setting `ZETNIX_ALLOW_KUBECONFIG_UPLOAD=false` if only the host cluster should be accessible.
+- All namespace and role RBAC checks are enforced server-side in Go (not only hidden in the React UI), including multi-document YAML inspection, SSE watch streams, pod log streams, and WebSocket container shells.
 - Review [`deploy/k8s/zetnix.yaml`](deploy/k8s/zetnix.yaml) RBAC scope (`ClusterRole`) before deploying to multi-tenant clusters and tighten permissions to least privilege where needed.
 
 ---

@@ -46,14 +46,21 @@ func (w *wsWriter) Ping() error {
 }
 
 func (s *Server) handlePodExecWS(w http.ResponseWriter, r *http.Request) {
+	ns := r.PathValue("namespace")
+	pod := r.PathValue("pod")
+	if ns == "" || ns == "all" {
+		writeError(w, http.StatusBadRequest, "pod namespace is required")
+		return
+	}
+	if _, _, ok := s.requireNamespaceWrite(w, r, ns); !ok {
+		return
+	}
 	conn, err := wsUpgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
 	defer conn.Close()
 
-	ns := r.PathValue("namespace")
-	pod := r.PathValue("pod")
 	container := r.URL.Query().Get("container")
 	shell := r.URL.Query().Get("shell")
 

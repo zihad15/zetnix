@@ -8,6 +8,8 @@ interface CommandPaletteProps {
   pods: PodSummary[]
   workloads: WorkloadSummary[]
   services: ServiceSummary[]
+  isAdmin?: boolean
+  canWrite?: boolean
   onNavigate: (s: NavSection) => void
   onInspect: (res: InspectedResource) => void
 }
@@ -18,6 +20,8 @@ export function CommandPalette({
   pods,
   workloads,
   services,
+  isAdmin = true,
+  canWrite = true,
   onNavigate,
   onInspect,
 }: CommandPaletteProps) {
@@ -30,15 +34,17 @@ export function CommandPalette({
   const items = useMemo(() => {
     const query = q.trim().toLowerCase()
     const navItems = [
-      { id: 'overview', label: 'Command Center (Overview)', type: 'View', action: () => onNavigate('overview') },
+      ...(isAdmin ? [{ id: 'overview', label: 'Command Center (Overview)', type: 'View', action: () => onNavigate('overview') }] : []),
       { id: 'topology', label: 'Interactive Topology Mesh', type: 'View', action: () => onNavigate('topology') },
       { id: 'workloads', label: 'Workloads Explorer', type: 'View', action: () => onNavigate('workloads') },
-      { id: 'pods', label: 'Pods, Logs & Web Terminals', type: 'View', action: () => onNavigate('pods') },
+      { id: 'pods', label: canWrite ? 'Pods, Logs & Web Terminals' : 'Pods & Logs', type: 'View', action: () => onNavigate('pods') },
       { id: 'networking', label: 'Services & Ingress Routes', type: 'View', action: () => onNavigate('networking') },
       { id: 'storage', label: 'Storage, ConfigMaps & Secrets', type: 'View', action: () => onNavigate('storage') },
-      { id: 'nodes', label: 'Cluster Nodes & Compute', type: 'View', action: () => onNavigate('nodes') },
-      { id: 'catalog', label: 'Developer App Catalog', type: 'View', action: () => onNavigate('catalog') },
-      { id: 'yaml', label: 'YAML Studio', type: 'View', action: () => onNavigate('yaml') },
+      ...(isAdmin ? [{ id: 'nodes', label: 'Cluster Nodes & Compute', type: 'View', action: () => onNavigate('nodes') }] : []),
+      { id: 'events', label: 'Events Stream', type: 'View', action: () => onNavigate('events') },
+      ...(canWrite ? [{ id: 'catalog', label: 'Developer App Catalog', type: 'View', action: () => onNavigate('catalog') }] : []),
+      ...(canWrite ? [{ id: 'yaml', label: 'YAML Studio', type: 'View', action: () => onNavigate('yaml') }] : []),
+      ...(isAdmin ? [{ id: 'access', label: 'Users & Namespace Access (RBAC)', type: 'View', action: () => onNavigate('access') }] : []),
     ]
 
     const resItems = [

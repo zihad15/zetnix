@@ -3,12 +3,14 @@ package api
 import (
 	"encoding/json"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path"
 	"strings"
 	"time"
 
+	"github.com/zetnix/zetnix/internal/auth"
 	"github.com/zetnix/zetnix/internal/config"
 	"github.com/zetnix/zetnix/internal/driver"
 )
@@ -17,16 +19,27 @@ import (
 type Server struct {
 	cfg        config.Config
 	manager    *driver.Manager
+	users      *auth.Store
 	uiFS       fs.FS
 	mux        *http.ServeMux
 	authSecret []byte
 }
 
-// NewServer creates and configures the HTTP handler tree.
+// NewServer creates and configures the HTTP handler tree using config credentials.
 func NewServer(cfg config.Config, manager *driver.Manager, uiFS fs.FS) http.Handler {
+	users, err := auth.NewStore(cfg.UsersFile, cfg.AuthUser, cfg.AuthPass)
+	if err != nil {
+		log.Fatalf("failed to initialize user store: %v", err)
+	}
+	return NewServerWithStore(cfg, manager, users, uiFS)
+}
+
+// NewServerWithStore creates and configures the HTTP handler tree with an explicit user store.
+func NewServerWithStore(cfg config.Config, manager *driver.Manager, users *auth.Store, uiFS fs.FS) http.Handler {
 	s := &Server{
 		cfg:        cfg,
 		manager:    manager,
+		users:      users,
 		uiFS:       uiFS,
 		mux:        http.NewServeMux(),
 		authSecret: newAuthSecret(),
@@ -41,6 +54,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/auth/status", s.handleAuthStatus)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleAuthLogin)
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleAuthLogout)
+
+	// User & Namespace RBAC management (admin only)
+	s.mux.HandleFunc("GET /api/v1/users", s.handleListUsers)
+	s.mux.HandleFunc("POST /api/v1/users", s.handleUpsertUser)
+	s.mux.HandleFunc("DELETE /api/v1/users/{username}", s.handleDeleteUser)
 
 	// Consolidated single-shot cluster snapshot
 	s.mux.HandleFunc("GET /api/v1/snapshot", s.handleSnapshot)

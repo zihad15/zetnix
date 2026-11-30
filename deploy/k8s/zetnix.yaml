@@ -77,6 +77,9 @@ spec:
                 secretKeyRef:
                   name: zetnix-auth
                   key: password
+            # Optional persistent path for multi-user RBAC accounts (mount a PVC if enabled):
+            # - name: ZETNIX_USERS_FILE
+            #   value: "/var/lib/zetnix/users.json"
             # Disable UI kubeconfig upload in production in-cluster mode if desired:
             - name: ZETNIX_ALLOW_KUBECONFIG_UPLOAD
               value: "false"

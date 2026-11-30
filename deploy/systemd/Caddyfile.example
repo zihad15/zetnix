@@ -1,0 +1,5 @@
+# Replace with your domain pointing to this VPS.
+# Caddy automatically handles HTTPS certificates, SSE streams, and WebSocket PTY upgrades.
+zetnix.example.com {
+    reverse_proxy 127.0.0.1:9090
+}

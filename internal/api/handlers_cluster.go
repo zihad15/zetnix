@@ -22,10 +22,17 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleClusterStatus(w http.ResponseWriter, r *http.Request) {
 	status := s.manager.Status(r.Context())
+	if !s.currentUser(r).IsAdmin() {
+		status.Contexts = nil
+		status.APIServerURL = ""
+	}
 	writeJSON(w, http.StatusOK, status)
 }
 
 func (s *Server) handleClusterSwitch(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
 	var body struct {
 		ID string `json:"id"`
 	}
@@ -49,6 +56,9 @@ func (s *Server) handleClusterSwitch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleClusterConnect(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
 	if !s.cfg.AllowKubeUpload {
 		writeError(w, http.StatusForbidden, "dynamic cluster connection is disabled by server policy")
 		return
@@ -90,6 +100,9 @@ func (s *Server) handleClusterConnect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleClusterConnectSSH(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
 	if !s.cfg.AllowKubeUpload {
 		writeError(w, http.StatusForbidden, "dynamic cluster connection is disabled by server policy")
 		return
@@ -126,6 +139,9 @@ func (s *Server) handleClusterConnectSSH(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleClusterConnectToken(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
 	if !s.cfg.AllowKubeUpload {
 		writeError(w, http.StatusForbidden, "dynamic cluster connection is disabled by server policy")
 		return
@@ -168,6 +184,9 @@ func (s *Server) handleClusterConnectToken(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleClusterDisconnect(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
 	var body struct {
 		ID string `json:"id"`
 	}

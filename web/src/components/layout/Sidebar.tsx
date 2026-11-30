@@ -11,8 +11,10 @@ import {
   Network,
   Radio,
   Server,
+  ShieldCheck,
   Sparkles,
   Terminal,
+  X,
 } from 'lucide-react'
 import type { NavSection, Perspective } from '../../types/k8s'
 import { ZetnixLogo } from '../shared/StatusBadge'
@@ -24,6 +26,10 @@ interface SidebarProps {
   onSelectSection: (s: NavSection) => void
   watchConnected: boolean
   dark: boolean
+  isAdmin?: boolean
+  canWrite?: boolean
+  mobileOpen?: boolean
+  onMobileClose?: () => void
   counts?: {
     pods?: number
     workloads?: number
@@ -39,6 +45,10 @@ export function Sidebar({
   onSelectSection,
   watchConnected,
   dark,
+  isAdmin = true,
+  canWrite = true,
+  mobileOpen = false,
+  onMobileClose,
   counts,
 }: SidebarProps) {
   const adminNav: { id: NavSection; label: string; icon: React.ReactNode; badge?: number }[] = [
@@ -52,86 +62,127 @@ export function Sidebar({
     { id: 'events', label: 'Events Stream', icon: <Radio className="w-4 h-4" />, badge: counts?.warnings },
     { id: 'catalog', label: 'App Catalog', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'yaml', label: 'YAML Studio', icon: <FileCode2 className="w-4 h-4" /> },
+    { id: 'access', label: 'Users & Access', icon: <ShieldCheck className="w-4 h-4" /> },
   ]
 
   const devNav: { id: NavSection; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'topology', label: 'App Topology', icon: <GitBranch className="w-4 h-4" /> },
-    { id: 'catalog', label: 'Developer Catalog', icon: <Sparkles className="w-4 h-4" /> },
+    ...(canWrite ? [{ id: 'catalog' as const, label: 'Developer Catalog', icon: <Sparkles className="w-4 h-4" /> }] : []),
     { id: 'workloads', label: 'Deployments', icon: <Boxes className="w-4 h-4" />, badge: counts?.workloads },
-    { id: 'pods', label: 'Pods & Logs', icon: <Terminal className="w-4 h-4" />, badge: counts?.pods },
+    { id: 'pods', label: canWrite ? 'Pods & Logs' : 'Pods & Read Logs', icon: <Terminal className="w-4 h-4" />, badge: counts?.pods },
     { id: 'networking', label: 'Routes & Ingress', icon: <Network className="w-4 h-4" /> },
     { id: 'storage', label: 'Config & Volumes', icon: <HardDrive className="w-4 h-4" /> },
-    { id: 'yaml', label: 'Import YAML', icon: <FileCode2 className="w-4 h-4" /> },
+    { id: 'events', label: 'Namespace Events', icon: <Radio className="w-4 h-4" />, badge: counts?.warnings },
+    ...(canWrite ? [{ id: 'yaml' as const, label: 'Import YAML', icon: <FileCode2 className="w-4 h-4" /> }] : []),
   ]
 
-  const items = perspective === 'admin' ? adminNav : devNav
+  const items = isAdmin && perspective === 'admin' ? adminNav : devNav
 
   return (
-    <aside
-      className={`w-64 shrink-0 flex flex-col border-r transition-colors ${
-        dark
-          ? 'bg-[#080d18]/90 border-slate-800/80 text-slate-200'
-          : 'bg-white/90 border-slate-200 text-slate-800'
-      } backdrop-blur-xl`}
-    >
-      {/* Brand header */}
-      <div className={`px-4 py-4 flex items-center justify-between border-b ${dark ? 'border-slate-800/70' : 'border-slate-200'}`}>
-        <div className="flex items-center gap-3">
-          <ZetnixLogo size={32} live={watchConnected} />
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-extrabold tracking-tight text-base bg-gradient-to-r from-cyan-400 via-blue-400 to-violet-400 bg-clip-text text-transparent">
-                ZETNIX
-              </span>
-              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/25">
-                v1.0.0
-              </span>
+    <>
+      {mobileOpen && (
+        <div
+          onClick={onMobileClose}
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+        />
+      )}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-64 lg:w-60 xl:w-64 lg:static shrink-0 flex flex-col border-r transition-transform duration-200 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        } ${
+          dark
+            ? 'bg-[#080d18]/95 border-slate-800/80 text-slate-200'
+            : 'bg-white/95 border-slate-200 text-slate-800'
+        } backdrop-blur-xl`}
+      >
+        {/* Brand header */}
+        <div className={`px-4 py-4 flex items-center justify-between border-b ${dark ? 'border-slate-800/70' : 'border-slate-200'}`}>
+          <div className="flex items-center gap-3">
+            <ZetnixLogo size={32} live={watchConnected} />
+            <div>
+              <div className="flex items-center gap-1.5">
+                <span className="font-extrabold tracking-tight text-base bg-gradient-to-r from-cyan-400 via-blue-400 to-violet-400 bg-clip-text text-transparent">
+                  ZETNIX
+                </span>
+                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/25">
+                  v1.0.0
+                </span>
+              </div>
+              <p className={`text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Kubernetes Control Plane</p>
             </div>
-            <p className={`text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Kubernetes Control Plane</p>
           </div>
+          {onMobileClose && (
+            <button
+              type="button"
+              onClick={onMobileClose}
+              aria-label="Close navigation menu"
+              className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
-      </div>
 
       {/* OpenShift-inspired Perspective Switcher */}
       <div className="px-3 pt-3 pb-2">
-        <div
-          className={`grid grid-cols-2 p-1 rounded-xl border text-xs font-semibold ${
-            dark ? 'bg-[#0d1424] border-slate-800/80' : 'bg-slate-100 border-slate-200'
-          }`}
-        >
-          <button
-            onClick={() => {
-              onPerspectiveChange('admin')
-              if (activeSection === 'catalog') onSelectSection('overview')
-            }}
-            className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-all cursor-pointer ${
-              perspective === 'admin'
-                ? 'bg-gradient-to-r from-cyan-500/20 to-blue-500/20 text-cyan-300 border border-cyan-500/35 shadow-sm'
-                : dark
-                  ? 'text-slate-400 hover:text-slate-200'
-                  : 'text-slate-500 hover:text-slate-900'
+        {isAdmin ? (
+          <div
+            className={`grid grid-cols-2 p-1 rounded-xl border text-xs font-semibold ${
+              dark ? 'bg-[#0d1424] border-slate-800/80' : 'bg-slate-100 border-slate-200'
             }`}
           >
-            <Cpu className="w-3.5 h-3.5" />
-            Platform
-          </button>
-          <button
-            onClick={() => {
-              onPerspectiveChange('developer')
-              if (activeSection === 'overview' || activeSection === 'nodes') onSelectSection('topology')
-            }}
-            className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-all cursor-pointer ${
-              perspective === 'developer'
-                ? 'bg-gradient-to-r from-violet-500/20 to-cyan-500/20 text-violet-300 border border-violet-500/35 shadow-sm'
-                : dark
-                  ? 'text-slate-400 hover:text-slate-200'
-                  : 'text-slate-500 hover:text-slate-900'
+            <button
+              onClick={() => {
+                onPerspectiveChange('admin')
+                if (activeSection === 'catalog') onSelectSection('overview')
+              }}
+              className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                perspective === 'admin'
+                  ? 'bg-gradient-to-r from-cyan-500/20 to-blue-500/20 text-cyan-300 border border-cyan-500/35 shadow-sm'
+                  : dark
+                    ? 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              Platform
+            </button>
+            <button
+              onClick={() => {
+                onPerspectiveChange('developer')
+                if (activeSection === 'overview' || activeSection === 'nodes' || activeSection === 'access') {
+                  onSelectSection('topology')
+                }
+              }}
+              className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                perspective === 'developer'
+                  ? 'bg-gradient-to-r from-violet-500/20 to-cyan-500/20 text-violet-300 border border-violet-500/35 shadow-sm'
+                  : dark
+                    ? 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              Developer
+            </button>
+          </div>
+        ) : (
+          <div
+            className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-semibold ${
+              dark
+                ? 'bg-[#0d1424] border-slate-800/80 text-violet-300'
+                : 'bg-slate-100 border-slate-200 text-violet-700'
             }`}
           >
-            <GitBranch className="w-3.5 h-3.5" />
-            Developer
-          </button>
-        </div>
+            <span className="flex items-center gap-1.5">
+              <GitBranch className="w-3.5 h-3.5" />
+              Project Scope
+            </span>
+            <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/30">
+              {canWrite ? 'Developer' : 'Viewer'}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Navigation items */}
@@ -141,7 +192,10 @@ export function Sidebar({
           return (
             <button
               key={item.id}
-              onClick={() => onSelectSection(item.id)}
+              onClick={() => {
+                onSelectSection(item.id)
+                onMobileClose?.()
+              }}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium transition-all cursor-pointer ${
                 active
                   ? dark
@@ -194,5 +248,6 @@ export function Sidebar({
         </div>
       </div>
     </aside>
+    </>
   )
 }

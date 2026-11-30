@@ -6,17 +6,22 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
 func (s *Server) handleWatchSSE(w http.ResponseWriter, r *http.Request) {
+	u, ns, ok := s.requireNamespaceRead(w, r, queryNamespace(r))
+	if !ok {
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
 
-	ch, err := s.active().Watch(r.Context(), queryNamespace(r))
+	ch, err := s.active().Watch(r.Context(), scopeQueryNamespace(u, ns))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -44,6 +49,15 @@ func (s *Server) handleWatchSSE(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
+			if !u.IsAdmin() {
+				if ev.Namespace == "" {
+					if isClusterScopedKind(ev.Kind) {
+						continue
+					}
+				} else if !u.CanAccessNamespace(ev.Namespace) {
+					continue
+				}
+			}
 			b, err := json.Marshal(ev)
 			if err != nil {
 				continue
@@ -55,14 +69,21 @@ func (s *Server) handleWatchSSE(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePodLogsSSE(w http.ResponseWriter, r *http.Request) {
+	ns := strings.TrimSpace(r.PathValue("namespace"))
+	pod := r.PathValue("pod")
+	if ns == "" || ns == "all" {
+		writeError(w, http.StatusBadRequest, "pod namespace is required")
+		return
+	}
+	if _, _, ok := s.requireNamespaceRead(w, r, ns); !ok {
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
 
-	ns := r.PathValue("namespace")
-	pod := r.PathValue("pod")
 	container := r.URL.Query().Get("container")
 	follow := r.URL.Query().Get("follow") != "false"
 	tail := int64(250)

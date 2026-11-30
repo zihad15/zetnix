@@ -162,22 +162,22 @@ export function ClusterModal({ open, cluster, onClose, onUpdated }: ClusterModal
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/70 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="w-full max-w-2xl rounded-2xl border border-slate-700/80 bg-[#090f1d] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+        className="w-full max-w-2xl rounded-2xl border border-slate-700/80 bg-[#090f1d] shadow-2xl overflow-hidden max-h-[92vh] sm:max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-[#0d1424]">
-          <div className="flex items-center gap-2.5">
-            <Server className="w-4 h-4 text-cyan-400" />
-            <h2 className="text-sm font-bold text-slate-100">Cluster Connections & In-UI Setup</h2>
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-800 flex items-center justify-between bg-[#0d1424]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Server className="w-4 h-4 text-cyan-400 shrink-0" />
+            <h2 className="text-sm font-bold text-slate-100 truncate">Cluster Connections & In-UI Setup</h2>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 cursor-pointer">
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 cursor-pointer shrink-0">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-5 text-xs">
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-5 text-xs">
           {err && (
             <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-500/12 text-rose-300 font-mono leading-relaxed">
               {err}
@@ -231,7 +231,7 @@ export function ClusterModal({ open, cluster, onClose, onUpdated }: ClusterModal
 
           {/* 3-Tab In-UI Setup Wizard */}
           <div className="rounded-xl border border-slate-800 bg-[#0c1322] overflow-hidden">
-            <div className="grid grid-cols-3 border-b border-slate-800 bg-[#0a101d] p-1 gap-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 border-b border-slate-800 bg-[#0a101d] p-1 gap-1">
               <button
                 type="button"
                 onClick={() => {

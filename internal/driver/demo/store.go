@@ -6,7 +6,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -268,6 +270,7 @@ func (d *Driver) ListNamespaces(_ context.Context) ([]driver.NamespaceSummary, e
 	out := make([]driver.NamespaceSummary, len(d.namespaces))
 	for i, ns := range d.namespaces {
 		ns.PodCount = counts[ns.Name]
+		ns.Labels = maps.Clone(ns.Labels)
 		out[i] = ns
 	}
 	return out, nil
@@ -292,14 +295,21 @@ func (d *Driver) CreateNamespace(_ context.Context, name string) (*driver.Namesp
 	d.namespaces = append(d.namespaces, ns)
 	sort.Slice(d.namespaces, func(i, j int) bool { return d.namespaces[i].Name < d.namespaces[j].Name })
 	d.addEvent(name, "Normal", "CreatedNamespace", fmt.Sprintf("Project/Namespace %q initialized", name), "Namespace", name)
-	return &ns, nil
+	ret := ns
+	ret.Labels = maps.Clone(ns.Labels)
+	return &ret, nil
 }
 
 func (d *Driver) ListNodes(_ context.Context) ([]driver.NodeSummary, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	out := make([]driver.NodeSummary, len(d.nodes))
-	copy(out, d.nodes)
+	for i, n := range d.nodes {
+		n.Roles = slices.Clone(n.Roles)
+		n.Conditions = slices.Clone(n.Conditions)
+		n.Labels = maps.Clone(n.Labels)
+		out[i] = n
+	}
 	return out, nil
 }
 
@@ -309,7 +319,16 @@ func (d *Driver) ListPods(_ context.Context, namespace string) ([]driver.PodSumm
 	var out []driver.PodSummary
 	for _, p := range d.pods {
 		if matchNS(namespace, p.Namespace) {
-			out = append(out, p)
+			cp := p
+			cp.Labels = maps.Clone(p.Labels)
+			if len(p.Containers) > 0 {
+				cp.Containers = make([]driver.ContainerInfo, len(p.Containers))
+				for idx, c := range p.Containers {
+					c.Ports = slices.Clone(c.Ports)
+					cp.Containers[idx] = c
+				}
+			}
+			out = append(out, cp)
 		}
 	}
 	return out, nil
@@ -325,7 +344,11 @@ func (d *Driver) ListWorkloads(_ context.Context, kind, namespace string) ([]dri
 			continue
 		}
 		if k == "" || k == "all" || strings.EqualFold(w.Kind, kind) || strings.EqualFold(w.Kind+"s", kind) {
-			out = append(out, w)
+			cw := w
+			cw.Images = slices.Clone(w.Images)
+			cw.Labels = maps.Clone(w.Labels)
+			cw.Selector = maps.Clone(w.Selector)
+			out = append(out, cw)
 		}
 	}
 	return out, nil
@@ -337,7 +360,11 @@ func (d *Driver) ListServices(_ context.Context, namespace string) ([]driver.Ser
 	var out []driver.ServiceSummary
 	for _, s := range d.services {
 		if matchNS(namespace, s.Namespace) {
-			out = append(out, s)
+			cs := s
+			cs.Ports = slices.Clone(s.Ports)
+			cs.Selector = maps.Clone(s.Selector)
+			cs.Labels = maps.Clone(s.Labels)
+			out = append(out, cs)
 		}
 	}
 	return out, nil
@@ -349,7 +376,11 @@ func (d *Driver) ListIngresses(_ context.Context, namespace string) ([]driver.In
 	var out []driver.IngressSummary
 	for _, ing := range d.ingresses {
 		if matchNS(namespace, ing.Namespace) {
-			out = append(out, ing)
+			ci := ing
+			ci.Hosts = slices.Clone(ing.Hosts)
+			ci.Rules = slices.Clone(ing.Rules)
+			ci.Labels = maps.Clone(ing.Labels)
+			out = append(out, ci)
 		}
 	}
 	return out, nil
@@ -361,7 +392,11 @@ func (d *Driver) ListConfigMaps(_ context.Context, namespace string) ([]driver.C
 	var out []driver.ConfigMapSummary
 	for _, cm := range d.configMaps {
 		if matchNS(namespace, cm.Namespace) {
-			out = append(out, cm)
+			cc := cm
+			cc.Keys = slices.Clone(cm.Keys)
+			cc.Data = maps.Clone(cm.Data)
+			cc.Labels = maps.Clone(cm.Labels)
+			out = append(out, cc)
 		}
 	}
 	return out, nil
@@ -373,7 +408,10 @@ func (d *Driver) ListSecrets(_ context.Context, namespace string) ([]driver.Secr
 	var out []driver.SecretSummary
 	for _, sec := range d.secrets {
 		if matchNS(namespace, sec.Namespace) {
-			out = append(out, sec)
+			cs := sec
+			cs.Keys = slices.Clone(sec.Keys)
+			cs.Labels = maps.Clone(sec.Labels)
+			out = append(out, cs)
 		}
 	}
 	return out, nil
@@ -385,7 +423,10 @@ func (d *Driver) ListPVCs(_ context.Context, namespace string) ([]driver.PVCSumm
 	var out []driver.PVCSummary
 	for _, pvc := range d.pvcs {
 		if matchNS(namespace, pvc.Namespace) {
-			out = append(out, pvc)
+			cp := pvc
+			cp.AccessModes = slices.Clone(pvc.AccessModes)
+			cp.Labels = maps.Clone(pvc.Labels)
+			out = append(out, cp)
 		}
 	}
 	return out, nil

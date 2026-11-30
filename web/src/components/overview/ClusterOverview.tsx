@@ -38,8 +38,8 @@ function RadialGauge({ value, label, sub, color }: { value: number; label: strin
   const offset = c - (clamped / 100) * c
 
   return (
-    <div className="flex items-center gap-4">
-      <div className="relative w-24 h-24 shrink-0">
+    <div className="flex flex-wrap items-center gap-4">
+      <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0">
         <svg viewBox="0 0 96 96" className="w-full h-full -rotate-90">
           <circle cx="48" cy="48" r={r} fill="none" stroke="rgba(148,163,184,0.16)" strokeWidth="8" />
           <circle

@@ -286,10 +286,28 @@ export interface ApplyResult {
   }[]
 }
 
+export type UserRole = 'admin' | 'developer' | 'viewer'
+
+export interface UserRecord {
+  username: string
+  role: UserRole
+  namespaces: string[]
+  createdAt?: string
+  updatedAt?: string
+}
+
 export interface AuthStatus {
   authRequired: boolean
   authenticated: boolean
   user: string
+  role?: UserRole
+  allowedNamespaces?: string[]
+  persistentUsers?: boolean
+}
+
+export interface UsersListResponse {
+  users: UserRecord[]
+  persistent: boolean
 }
 
 export interface ClusterSnapshot {
@@ -322,6 +340,7 @@ export type NavSection =
   | 'events'
   | 'catalog'
   | 'yaml'
+  | 'access'
 
 export interface InspectedResource {
   kind: string

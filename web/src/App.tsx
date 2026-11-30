@@ -18,6 +18,7 @@ import type {
   SecretSummary,
   ServiceSummary,
   TopologyGraph,
+  UserRole,
   WatchEvent,
   WorkloadSummary,
 } from './types/k8s'
@@ -34,6 +35,7 @@ import {
   StorageAndConfigView,
 } from './components/workloads/InfrastructureViews'
 import { CatalogView } from './components/workloads/CatalogView'
+import { UsersView } from './components/access/UsersView'
 import { YamlStudio } from './components/inspector/YamlStudio'
 import { ResourceDrawer } from './components/inspector/ResourceDrawer'
 import { ClusterModal } from './components/cluster/ClusterModal'
@@ -83,10 +85,15 @@ export default function App() {
   const [authChecking, setAuthChecking] = useState(true)
   const [authRequired, setAuthRequired] = useState(false)
   const [authenticated, setAuthenticated] = useState(false)
+  const [userRole, setUserRole] = useState<UserRole>('admin')
+  const [persistentUsers, setPersistentUsers] = useState(false)
   const [loginUser, setLoginUser] = useState('admin')
   const [loginPass, setLoginPass] = useState('')
   const [loginErr, setLoginErr] = useState('')
   const [loginBusy, setLoginBusy] = useState(false)
+
+  const isAdmin = userRole === 'admin'
+  const canWrite = userRole === 'admin' || userRole === 'developer'
 
   const [dark, setDark] = useState(true)
   const [perspective, setPerspective] = useState<Perspective>('admin')
@@ -118,6 +125,7 @@ export default function App() {
   const [createYamlOpen, setCreateYamlOpen] = useState(false)
   const [createYamlDraft, setCreateYamlDraft] = useState(DEFAULT_CREATE_YAML)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
 
   const loadingRef = useRef(false)
   const watchDebounceRef = useRef<number | null>(null)
@@ -130,19 +138,45 @@ export default function App() {
     }, 3600)
   }, [])
 
+  const applyAuthSession = useCallback(
+    (st: { authenticated: boolean; user?: string; role?: UserRole; persistentUsers?: boolean }) => {
+      const nextRole: UserRole = st.role || 'admin'
+      setAuthenticated(st.authenticated)
+      if (st.user) setLoginUser(st.user)
+      setUserRole(nextRole)
+      setPersistentUsers(Boolean(st.persistentUsers))
+      if (st.authenticated) {
+        if (nextRole !== 'admin') {
+          setPerspective('developer')
+          setHideSystem(false)
+          setSection((prev) =>
+            prev === 'overview' ||
+            prev === 'nodes' ||
+            prev === 'access' ||
+            (nextRole === 'viewer' && (prev === 'catalog' || prev === 'yaml'))
+              ? 'topology'
+              : prev,
+          )
+        } else {
+          setPerspective('admin')
+        }
+      }
+    },
+    [],
+  )
+
   useEffect(() => {
     api
       .authStatus()
       .then((st) => {
         setAuthRequired(st.authRequired)
-        setAuthenticated(st.authenticated)
-        if (st.user) setLoginUser(st.user)
+        applyAuthSession(st)
       })
       .catch(() => {
         setAuthenticated(true)
       })
       .finally(() => setAuthChecking(false))
-  }, [])
+  }, [applyAuthSession])
 
   const loadAll = useCallback(
     async (ns: string) => {
@@ -184,6 +218,9 @@ export default function App() {
         const msg = (err as Error).message
         if (msg.toLowerCase().includes('authentication required')) {
           setAuthenticated(false)
+        } else if (msg.toLowerCase().includes('access denied for namespace') && ns !== 'all') {
+          setActiveNS('all')
+          showToast(msg)
         } else {
           showToast(`Sync warning: ${msg}`)
         }
@@ -293,17 +330,41 @@ export default function App() {
     if (activeNS !== 'all') return activeNS
     if (namespaces.some((n) => n.name === 'production')) return 'production'
     const firstUser = namespaces.find((n) => !SYSTEM_NAMESPACES.has(n.name))
-    return firstUser?.name || 'default'
+    return firstUser?.name || namespaces[0]?.name || 'default'
   }, [activeNS, namespaces])
+
+  const resetWorkspaceData = useCallback(() => {
+    setActiveNS('all')
+    setInspected(null)
+    setOverview(null)
+    setTopology(null)
+    setNamespaces([])
+    setNodes([])
+    setPods([])
+    setWorkloads([])
+    setServices([])
+    setIngresses([])
+    setConfigMaps([])
+    setSecrets([])
+    setPvcs([])
+    setEvents([])
+    setHistory([])
+  }, [])
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoginBusy(true)
     setLoginErr('')
     try {
-      await api.login(loginUser.trim(), loginPass)
+      const res = await api.login(loginUser.trim(), loginPass)
       setLoginPass('')
-      setAuthenticated(true)
+      resetWorkspaceData()
+      applyAuthSession({
+        authenticated: res.authenticated,
+        user: res.user,
+        role: res.role,
+        persistentUsers: res.persistentUsers,
+      })
     } catch (ex) {
       setLoginErr((ex as Error).message)
     } finally {
@@ -313,6 +374,10 @@ export default function App() {
 
   const handleLogout = async () => {
     await api.logout().catch(() => {})
+    resetWorkspaceData()
+    setSection('overview')
+    setUserRole('admin')
+    setPerspective('admin')
     setAuthenticated(false)
   }
 
@@ -427,6 +492,10 @@ export default function App() {
         onSelectSection={setSection}
         watchConnected={watchConnected}
         dark={dark}
+        isAdmin={isAdmin}
+        canWrite={canWrite}
+        mobileOpen={mobileNavOpen}
+        onMobileClose={() => setMobileNavOpen(false)}
         counts={{
           pods: visiblePods.length,
           workloads: visibleWorkloads.length,
@@ -455,11 +524,16 @@ export default function App() {
           dark={dark}
           onToggleTheme={() => setDark((d) => !d)}
           refreshing={refreshing}
+          userName={loginUser}
+          userRole={userRole}
+          isAdmin={isAdmin}
+          canWrite={canWrite}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
           onLogout={authRequired ? handleLogout : undefined}
         />
 
-        <main className={`flex-1 overflow-y-auto p-5 ${dark ? 'zetnix-grid-bg' : 'zetnix-light-grid-bg'}`}>
-          {section === 'overview' && (
+        <main className={`flex-1 overflow-y-auto p-3 sm:p-5 ${dark ? 'zetnix-grid-bg' : 'zetnix-light-grid-bg'}`}>
+          {section === 'overview' && isAdmin && (
             <ClusterOverview
               overview={overview}
               pods={visiblePods}
@@ -480,6 +554,7 @@ export default function App() {
               workloads={visibleWorkloads}
               pods={visiblePods}
               dark={dark}
+              canWrite={canWrite}
               onInspect={setInspected}
               onChanged={(msg) => {
                 showToast(msg)
@@ -499,6 +574,7 @@ export default function App() {
               secrets={visibleSecrets}
               activeNamespace={defaultTargetNS}
               dark={dark}
+              canWrite={canWrite}
               onInspect={setInspected}
               onCreateManifest={(yamlTemplate) => {
                 setCreateYamlDraft(yamlTemplate)
@@ -507,11 +583,11 @@ export default function App() {
             />
           )}
 
-          {section === 'nodes' && <NodesView nodes={nodes} dark={dark} onInspect={setInspected} />}
+          {section === 'nodes' && isAdmin && <NodesView nodes={nodes} dark={dark} onInspect={setInspected} />}
 
           {section === 'events' && <EventsView events={visibleEvents} dark={dark} onInspect={setInspected} />}
 
-          {section === 'catalog' && (
+          {section === 'catalog' && canWrite && (
             <CatalogView
               activeNamespace={defaultTargetNS}
               dark={dark}
@@ -523,15 +599,25 @@ export default function App() {
           )}
 
           {section === 'yaml' && (
-            <div className="h-[calc(100vh-130px)] rounded-2xl border border-slate-800 bg-[#090f1d]/95 p-5">
+            <div className="min-h-[460px] h-[calc(100vh-110px)] sm:h-[calc(100vh-130px)] rounded-2xl border border-slate-800 bg-[#090f1d]/95 p-3 sm:p-5">
               <YamlStudio
                 initialYaml={CATALOG_TEMPLATES[0].buildYaml(defaultTargetNS)}
+                readOnly={!canWrite}
                 onApplied={(summary) => {
                   showToast(`Applied: ${summary}`)
                   loadAll(activeNS)
                 }}
               />
             </div>
+          )}
+
+          {section === 'access' && isAdmin && (
+            <UsersView
+              dark={dark}
+              currentUser={loginUser}
+              namespaces={namespaces}
+              persistentUsers={persistentUsers}
+            />
           )}
         </main>
       </div>
@@ -546,6 +632,7 @@ export default function App() {
         configMaps={configMaps}
         secrets={secrets}
         pvcs={pvcs}
+        canWrite={canWrite}
         onClose={() => setInspected(null)}
         onChanged={(msg) => {
           showToast(msg)
@@ -583,6 +670,8 @@ export default function App() {
         pods={visiblePods}
         workloads={visibleWorkloads}
         services={visibleServices}
+        isAdmin={isAdmin}
+        canWrite={canWrite}
         onNavigate={setSection}
         onInspect={setInspected}
       />

@@ -1,0 +1,18 @@
+[Unit]
+Description=Zetnix Kubernetes Control Plane
+Documentation=https://github.com/zetnix/zetnix
+After=network-online.target docker.service k3s.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/var/lib/zetnix
+StateDirectory=zetnix
+EnvironmentFile=/etc/zetnix/zetnix.env
+ExecStart=/usr/local/bin/zetnix
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

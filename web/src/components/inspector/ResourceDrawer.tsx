@@ -44,6 +44,7 @@ interface ResourceDrawerProps {
   configMaps: ConfigMapSummary[]
   secrets: SecretSummary[]
   pvcs: PVCSummary[]
+  canWrite?: boolean
   onClose: () => void
   onChanged: (notice: string) => void
   onInspect: (res: InspectedResource) => void
@@ -79,6 +80,7 @@ export function ResourceDrawer({
   configMaps,
   secrets,
   pvcs,
+  canWrite = true,
   onClose,
   onChanged,
   onInspect,
@@ -212,9 +214,9 @@ export function ResourceDrawer({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-800/90 flex flex-wrap items-center justify-between gap-3 bg-[#0c1324]">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-800/90 flex flex-wrap items-center justify-between gap-2.5 bg-[#0c1324]">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
               <KindBadge kind={resource.kind} />
               <span className="text-xs font-mono text-slate-400">{resource.namespace || 'cluster-scoped'}</span>
               {matchedPod && <StatusBadge status={matchedPod.statusReason} />}
@@ -222,11 +224,11 @@ export function ResourceDrawer({
               {matchedNode && <StatusBadge status={matchedNode.status} />}
               {matchedPVC && <StatusBadge status={matchedPVC.status} />}
             </div>
-            <h2 className="text-lg font-bold text-slate-100 truncate mt-1 font-mono">{resource.name}</h2>
+            <h2 className="text-base sm:text-lg font-bold text-slate-100 truncate mt-1 font-mono">{resource.name}</h2>
           </div>
 
-          <div className="flex items-center gap-2">
-            {isScalable && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canWrite && isScalable && (
               <div className="inline-flex items-center rounded-xl bg-[#090f1d] border border-slate-700 p-0.5">
                 <button
                   disabled={actionBusy || replicasDraft <= 0}
@@ -248,7 +250,7 @@ export function ResourceDrawer({
               </div>
             )}
 
-            {isRestartable && (
+            {canWrite && isRestartable && (
               <button
                 disabled={actionBusy}
                 onClick={handleRestart}
@@ -259,7 +261,7 @@ export function ResourceDrawer({
               </button>
             )}
 
-            {resource.kind !== 'Node' && (
+            {canWrite && resource.kind !== 'Node' && (
               confirmDelete ? (
                 <button
                   disabled={actionBusy}
@@ -289,11 +291,11 @@ export function ResourceDrawer({
         </div>
 
         {/* Drawer Tabs */}
-        <div className="px-5 flex items-center gap-1 border-b border-slate-800 bg-[#0a101f]">
+        <div className="px-3 sm:px-5 flex items-center gap-1 border-b border-slate-800 bg-[#0a101f] overflow-x-auto whitespace-nowrap">
           {[
             { id: 'details' as const, label: 'Details', icon: <Info className="w-3.5 h-3.5" />, show: true },
             { id: 'logs' as const, label: 'Live Logs', icon: <ScrollText className="w-3.5 h-3.5" />, show: isPod },
-            { id: 'terminal' as const, label: 'Terminal (Exec)', icon: <Terminal className="w-3.5 h-3.5" />, show: isPod },
+            { id: 'terminal' as const, label: 'Terminal (Exec)', icon: <Terminal className="w-3.5 h-3.5" />, show: isPod && canWrite },
             { id: 'yaml' as const, label: 'YAML Manifest', icon: <FileCode2 className="w-3.5 h-3.5" />, show: true },
           ]
             .filter((t) => t.show)
@@ -314,7 +316,7 @@ export function ResourceDrawer({
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5">
           {tab === 'details' && (
             <div className="space-y-5">
               {matchedPod && (
@@ -372,9 +374,11 @@ export function ResourceDrawer({
                         <button onClick={() => setTab('logs')} className="text-xs text-cyan-400 hover:text-cyan-300 font-semibold cursor-pointer">
                           Stream Logs →
                         </button>
-                        <button onClick={() => setTab('terminal')} className="text-xs text-emerald-400 hover:text-emerald-300 font-semibold cursor-pointer">
-                          Open Shell →
-                        </button>
+                        {canWrite && (
+                          <button onClick={() => setTab('terminal')} className="text-xs text-emerald-400 hover:text-emerald-300 font-semibold cursor-pointer">
+                            Open Shell →
+                          </button>
+                        )}
                       </div>
                     </div>
                     <div className="space-y-2.5">
@@ -458,12 +462,14 @@ export function ResourceDrawer({
                               >
                                 Logs
                               </button>
-                              <button
-                                onClick={() => onInspect({ kind: 'Pod', namespace: p.namespace, name: p.name, initialTab: 'terminal', raw: p })}
-                                className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-xs text-cyan-300 cursor-pointer"
-                              >
-                                Shell
-                              </button>
+                              {canWrite && (
+                                <button
+                                  onClick={() => onInspect({ kind: 'Pod', namespace: p.namespace, name: p.name, initialTab: 'terminal', raw: p })}
+                                  className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-xs text-cyan-300 cursor-pointer"
+                                >
+                                  Shell
+                                </button>
+                              )}
                             </div>
                           </div>
                         ))
@@ -725,6 +731,7 @@ export function ResourceDrawer({
               <YamlStudio
                 initialYaml={yamlText}
                 title={`${resource.kind} / ${resource.name}`}
+                readOnly={!canWrite}
                 onApplied={(summary) => onChanged(summary)}
               />
             )

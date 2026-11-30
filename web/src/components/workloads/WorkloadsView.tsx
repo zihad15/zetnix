@@ -9,11 +9,12 @@ interface WorkloadsViewProps {
   workloads: WorkloadSummary[]
   pods: PodSummary[]
   dark: boolean
+  canWrite?: boolean
   onInspect: (res: InspectedResource) => void
   onChanged: (msg: string) => void
 }
 
-export function WorkloadsView({ mode, workloads, pods, dark, onInspect, onChanged }: WorkloadsViewProps) {
+export function WorkloadsView({ mode, workloads, pods, dark, canWrite = true, onInspect, onChanged }: WorkloadsViewProps) {
   const [search, setSearch] = useState('')
   const [kindFilter, setKindFilter] = useState('all')
   const [onlyIssues, setOnlyIssues] = useState(false)
@@ -79,14 +80,14 @@ export function WorkloadsView({ mode, workloads, pods, dark, onInspect, onChange
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto flex-1">
+          <div className="relative flex-1 sm:flex-initial min-w-[180px]">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={mode === 'pods' ? 'Search pods, nodes, status...' : 'Search workloads, images...'}
-              className={`pl-9 pr-3 py-1.5 rounded-xl border text-xs w-64 focus:outline-none focus:border-cyan-500 ${
+              className={`pl-9 pr-3 py-1.5 rounded-xl border text-xs w-full sm:w-64 focus:outline-none focus:border-cyan-500 ${
                 dark ? 'bg-[#0b1120] border-slate-800 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
               }`}
             />
@@ -138,7 +139,7 @@ export function WorkloadsView({ mode, workloads, pods, dark, onInspect, onChange
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className={`border-b text-[11px] uppercase tracking-wider font-semibold ${dark ? 'border-slate-800 text-slate-400 bg-[#0d1424]/70' : 'border-slate-200 text-slate-500 bg-slate-50'}`}>
+                <tr className={`border-b text-[11px] uppercase tracking-wider font-semibold whitespace-nowrap ${dark ? 'border-slate-800 text-slate-400 bg-[#0d1424]/70' : 'border-slate-200 text-slate-500 bg-slate-50'}`}>
                   <th className="py-3 px-4">Workload</th>
                   <th className="py-3 px-3">Kind</th>
                   <th className="py-3 px-3">Namespace</th>
@@ -178,38 +179,47 @@ export function WorkloadsView({ mode, workloads, pods, dark, onInspect, onChange
                       <td className="py-3 px-3 font-mono text-slate-400 max-w-[260px] truncate">{w.images.join(', ')}</td>
                       <td className="py-3 px-3 font-mono text-slate-400">{formatAge(w.createdAt)}</td>
                       <td className="py-3 px-4 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          {scalable && (
-                            <div className={`inline-flex items-center rounded-lg border ${dark ? 'border-slate-700 bg-[#0d1424]' : 'border-slate-300 bg-white'}`}>
-                              <button
-                                disabled={busyKey === key || w.desiredReplicas <= 0}
-                                onClick={() => quickScale(w, -1)}
-                                className="p-1 hover:bg-slate-800/30 disabled:opacity-40 cursor-pointer"
-                                title="Scale -1"
-                              >
-                                <Minus className="w-3 h-3" />
-                              </button>
+                        {canWrite ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            {scalable && (
+                              <div className={`inline-flex items-center rounded-lg border ${dark ? 'border-slate-700 bg-[#0d1424]' : 'border-slate-300 bg-white'}`}>
+                                <button
+                                  disabled={busyKey === key || w.desiredReplicas <= 0}
+                                  onClick={() => quickScale(w, -1)}
+                                  className="p-1 hover:bg-slate-800/30 disabled:opacity-40 cursor-pointer"
+                                  title="Scale -1"
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <button
+                                  disabled={busyKey === key}
+                                  onClick={() => quickScale(w, 1)}
+                                  className="p-1 hover:bg-slate-800/30 cursor-pointer"
+                                  title="Scale +1"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                            {(scalable || w.kind === 'DaemonSet') && (
                               <button
                                 disabled={busyKey === key}
-                                onClick={() => quickScale(w, 1)}
-                                className="p-1 hover:bg-slate-800/30 cursor-pointer"
-                                title="Scale +1"
+                                onClick={() => quickRestart(w)}
+                                className={`p-1.5 rounded-lg border cursor-pointer ${dark ? 'border-slate-700 bg-[#0d1424] hover:border-cyan-500 text-slate-300' : 'border-slate-300 bg-white hover:border-cyan-500 text-slate-700'}`}
+                                title="Rollout Restart"
                               >
-                                <Plus className="w-3 h-3" />
+                                <RotateCw className={`w-3.5 h-3.5 ${busyKey === key ? 'animate-spin text-cyan-400' : ''}`} />
                               </button>
-                            </div>
-                          )}
-                          {(scalable || w.kind === 'DaemonSet') && (
-                            <button
-                              disabled={busyKey === key}
-                              onClick={() => quickRestart(w)}
-                              className={`p-1.5 rounded-lg border cursor-pointer ${dark ? 'border-slate-700 bg-[#0d1424] hover:border-cyan-500 text-slate-300' : 'border-slate-300 bg-white hover:border-cyan-500 text-slate-700'}`}
-                              title="Rollout Restart"
-                            >
-                              <RotateCw className={`w-3.5 h-3.5 ${busyKey === key ? 'animate-spin text-cyan-400' : ''}`} />
-                            </button>
-                          )}
-                        </div>
+                            )}
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => onInspect({ kind: w.kind, namespace: w.namespace, name: w.name, raw: w })}
+                            className="text-[11px] font-mono text-slate-400 hover:text-cyan-400 cursor-pointer"
+                          >
+                            Inspect
+                          </button>
+                        )}
                       </td>
                     </tr>
                   )
@@ -242,7 +252,7 @@ export function WorkloadsView({ mode, workloads, pods, dark, onInspect, onChange
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className={`border-b text-[11px] uppercase tracking-wider font-semibold ${dark ? 'border-slate-800 text-slate-400 bg-[#0d1424]/70' : 'border-slate-200 text-slate-500 bg-slate-50'}`}>
+                <tr className={`border-b text-[11px] uppercase tracking-wider font-semibold whitespace-nowrap ${dark ? 'border-slate-800 text-slate-400 bg-[#0d1424]/70' : 'border-slate-200 text-slate-500 bg-slate-50'}`}>
                   <th className="py-3 px-4">Pod</th>
                   <th className="py-3 px-3">Namespace</th>
                   <th className="py-3 px-3">Status</th>
@@ -285,13 +295,15 @@ export function WorkloadsView({ mode, workloads, pods, dark, onInspect, onChange
                           <ScrollText className="w-3 h-3 text-cyan-500" />
                           Logs
                         </button>
-                        <button
-                          onClick={() => onInspect({ kind: 'Pod', namespace: p.namespace, name: p.name, initialTab: 'terminal', raw: p })}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/35 hover:bg-cyan-500/25 text-cyan-400 cursor-pointer"
-                        >
-                          <Terminal className="w-3 h-3" />
-                          Shell
-                        </button>
+                        {canWrite && (
+                          <button
+                            onClick={() => onInspect({ kind: 'Pod', namespace: p.namespace, name: p.name, initialTab: 'terminal', raw: p })}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/35 hover:bg-cyan-500/25 text-cyan-400 cursor-pointer"
+                          >
+                            <Terminal className="w-3 h-3" />
+                            Shell
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

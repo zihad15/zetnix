@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/zetnix/zetnix/internal/auth"
 	"github.com/zetnix/zetnix/internal/driver"
 	"github.com/zetnix/zetnix/internal/topology"
 )
@@ -29,8 +31,12 @@ type clusterSnapshot struct {
 // handleSnapshot fetches every resource kind once in parallel and derives Overview + Topology in memory.
 // This cuts Kubernetes API traffic over SSH tunnels by ~3.5x and reduces 13 browser calls to 1.
 func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
+	u, ns, ok := s.requireNamespaceRead(w, r, queryNamespace(r))
+	if !ok {
+		return
+	}
 	ctx := r.Context()
-	ns := queryNamespace(r)
+	fetchNS := scopeQueryNamespace(u, ns)
 	drv := s.active()
 
 	snap := clusterSnapshot{
@@ -61,7 +67,12 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 
 	go func() {
 		defer wg.Done()
-		snap.Cluster = s.manager.Status(ctx)
+		st := s.manager.Status(ctx)
+		if !u.IsAdmin() {
+			st.Contexts = nil
+			st.APIServerURL = ""
+		}
+		snap.Cluster = st
 	}()
 	go func() {
 		defer wg.Done()
@@ -76,6 +87,9 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		defer wg.Done()
+		if !u.IsAdmin() {
+			return
+		}
 		v, err := drv.ListNodes(ctx)
 		if err != nil {
 			addErr("nodes", err)
@@ -87,7 +101,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		defer wg.Done()
-		v, err := drv.ListPods(ctx, ns)
+		v, err := drv.ListPods(ctx, fetchNS)
 		if err != nil {
 			addErr("pods", err)
 			return
@@ -98,7 +112,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		defer wg.Done()
-		v, err := drv.ListWorkloads(ctx, "all", ns)
+		v, err := drv.ListWorkloads(ctx, "all", fetchNS)
 		if err != nil {
 			addErr("workloads", err)
 			return
@@ -109,7 +123,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		defer wg.Done()
-		v, err := drv.ListServices(ctx, ns)
+		v, err := drv.ListServices(ctx, fetchNS)
 		if err != nil {
 			addErr("services", err)
 			return
@@ -120,7 +134,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		defer wg.Done()
-		v, err := drv.ListIngresses(ctx, ns)
+		v, err := drv.ListIngresses(ctx, fetchNS)
 		if err != nil {
 			addErr("ingresses", err)
 			return
@@ -131,7 +145,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		defer wg.Done()
-		v, err := drv.ListConfigMaps(ctx, ns)
+		v, err := drv.ListConfigMaps(ctx, fetchNS)
 		if err != nil {
 			addErr("configmaps", err)
 			return
@@ -142,7 +156,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		defer wg.Done()
-		v, err := drv.ListSecrets(ctx, ns)
+		v, err := drv.ListSecrets(ctx, fetchNS)
 		if err != nil {
 			addErr("secrets", err)
 			return
@@ -153,7 +167,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		defer wg.Done()
-		v, err := drv.ListPVCs(ctx, ns)
+		v, err := drv.ListPVCs(ctx, fetchNS)
 		if err != nil {
 			addErr("pvcs", err)
 			return
@@ -164,7 +178,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		defer wg.Done()
-		v, err := drv.ListEvents(ctx, ns)
+		v, err := drv.ListEvents(ctx, fetchNS)
 		if err != nil {
 			addErr("events", err)
 			return
@@ -175,6 +189,16 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	wg.Wait()
+
+	snap.Namespaces = filterByNamespace(snap.Namespaces, u, func(x driver.NamespaceSummary) string { return x.Name })
+	snap.Pods = filterByNamespace(snap.Pods, u, func(x driver.PodSummary) string { return x.Namespace })
+	snap.Workloads = filterByNamespace(snap.Workloads, u, func(x driver.WorkloadSummary) string { return x.Namespace })
+	snap.Services = filterByNamespace(snap.Services, u, func(x driver.ServiceSummary) string { return x.Namespace })
+	snap.Ingresses = filterByNamespace(snap.Ingresses, u, func(x driver.IngressSummary) string { return x.Namespace })
+	snap.ConfigMaps = filterByNamespace(snap.ConfigMaps, u, func(x driver.ConfigMapSummary) string { return x.Namespace })
+	snap.Secrets = filterByNamespace(snap.Secrets, u, func(x driver.SecretSummary) string { return x.Namespace })
+	snap.PVCs = filterByNamespace(snap.PVCs, u, func(x driver.PVCSummary) string { return x.Namespace })
+	snap.Events = filterByNamespace(snap.Events, u, func(x driver.EventSummary) string { return x.Namespace })
 
 	snap.Overview = buildOverviewFromData(ns, snap.Namespaces, snap.Nodes, snap.Pods, snap.Workloads, snap.Services, snap.Ingresses, snap.PVCs, snap.Events, snap.Cluster.MetricsAvailable)
 	snap.Topology = topology.BuildFromData(ns, snap.Workloads, snap.Pods, snap.Services, snap.Ingresses, snap.PVCs)
@@ -223,6 +247,10 @@ func buildOverviewFromData(
 		ov.Pods.Total++
 		if p.CPUUsageMilli > 0 || p.MemoryUsageMiB > 0 {
 			metricsAvail = true
+		}
+		if len(nodes) == 0 {
+			usedCPU += p.CPUUsageMilli
+			usedMem += p.MemoryUsageMiB
 		}
 		if p.StatusReason == "Terminating" {
 			ov.Pods.Terminating++
@@ -292,4 +320,49 @@ func buildOverviewFromData(
 		ov.RecentEvents = events
 	}
 	return ov
+}
+
+func (s *Server) buildScopedOverview(ctx context.Context, u auth.User, ns string) (*driver.ClusterOverview, error) {
+	drv := s.active()
+	fetchNS := scopeQueryNamespace(u, ns)
+
+	namespaces, err := drv.ListNamespaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pods, err := drv.ListPods(ctx, fetchNS)
+	if err != nil {
+		return nil, err
+	}
+	workloads, err := drv.ListWorkloads(ctx, "all", fetchNS)
+	if err != nil {
+		return nil, err
+	}
+	services, err := drv.ListServices(ctx, fetchNS)
+	if err != nil {
+		return nil, err
+	}
+	ingresses, err := drv.ListIngresses(ctx, fetchNS)
+	if err != nil {
+		return nil, err
+	}
+	pvcs, err := drv.ListPVCs(ctx, fetchNS)
+	if err != nil {
+		return nil, err
+	}
+	events, err := drv.ListEvents(ctx, fetchNS)
+	if err != nil {
+		return nil, err
+	}
+
+	namespaces = filterByNamespace(namespaces, u, func(x driver.NamespaceSummary) string { return x.Name })
+	pods = filterByNamespace(pods, u, func(x driver.PodSummary) string { return x.Namespace })
+	workloads = filterByNamespace(workloads, u, func(x driver.WorkloadSummary) string { return x.Namespace })
+	services = filterByNamespace(services, u, func(x driver.ServiceSummary) string { return x.Namespace })
+	ingresses = filterByNamespace(ingresses, u, func(x driver.IngressSummary) string { return x.Namespace })
+	pvcs = filterByNamespace(pvcs, u, func(x driver.PVCSummary) string { return x.Namespace })
+	events = filterByNamespace(events, u, func(x driver.EventSummary) string { return x.Namespace })
+
+	st := s.manager.Status(ctx)
+	return buildOverviewFromData(ns, namespaces, nil, pods, workloads, services, ingresses, pvcs, events, st.MetricsAvailable), nil
 }

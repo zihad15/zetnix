@@ -21,6 +21,7 @@ type Config struct {
 	StaticDir       string
 	AuthUser        string
 	AuthPass        string
+	UsersFile       string
 }
 
 // Load parses command-line flags and environment variables into Config.
@@ -53,6 +54,7 @@ func Load() Config {
 	defaultStatic := os.Getenv("ZETNIX_STATIC_DIR")
 	defaultAuthUser := envOrDefault("ZETNIX_AUTH_USER", "admin")
 	defaultAuthPass := os.Getenv("ZETNIX_AUTH_PASS")
+	defaultUsersFile := os.Getenv("ZETNIX_USERS_FILE")
 
 	var cfg Config
 	flag.StringVar(&cfg.Addr, "addr", defaultAddr, "HTTP listen address (e.g. :8080)")
@@ -64,6 +66,7 @@ func Load() Config {
 	flag.StringVar(&cfg.StaticDir, "static-dir", defaultStatic, "Optional local dist directory to serve instead of embedded UI")
 	flag.StringVar(&cfg.AuthUser, "auth-user", defaultAuthUser, "Username for built-in UI login (when --auth-pass is set)")
 	flag.StringVar(&cfg.AuthPass, "auth-pass", defaultAuthPass, "Optional password/token protecting Zetnix on public VPS")
+	flag.StringVar(&cfg.UsersFile, "users-file", defaultUsersFile, "Optional JSON file path to persist multi-user RBAC accounts")
 	flag.Parse()
 
 	return cfg

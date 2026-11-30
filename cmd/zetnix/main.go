@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/zetnix/zetnix/internal/api"
+	"github.com/zetnix/zetnix/internal/auth"
 	"github.com/zetnix/zetnix/internal/config"
 	"github.com/zetnix/zetnix/internal/driver"
 	"github.com/zetnix/zetnix/internal/driver/demo"
@@ -74,12 +75,20 @@ func main() {
 		Mode:    driver.ModeDemo,
 	}, demoDriver)
 
+	userStore, err := auth.NewStore(cfg.UsersFile, cfg.AuthUser, cfg.AuthPass)
+	if err != nil {
+		log.Fatalf("failed to load users store %q: %v", cfg.UsersFile, err)
+	}
+	if userStore.Enabled() {
+		log.Printf("zetnix rbac: %d configured users (persistent=%v)", len(userStore.List()), userStore.Persistent())
+	}
+
 	var uiFS fs.FS
 	if embedded, err := web.DistFS(); err == nil {
 		uiFS = embedded
 	}
 
-	handler := api.NewServer(cfg, manager, uiFS)
+	handler := api.NewServerWithStore(cfg, manager, userStore, uiFS)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           handler,
