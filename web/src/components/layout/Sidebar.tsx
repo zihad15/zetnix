@@ -105,7 +105,7 @@ export function Sidebar({
                   ZETNIX
                 </span>
                 <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/25">
-                  v1.4.0
+                  v1.5.0
                 </span>
               </div>
               <p className={`text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Kubernetes Control Plane</p>

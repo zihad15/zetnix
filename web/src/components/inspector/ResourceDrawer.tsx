@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  ArrowRightLeft,
   Copy,
   FileCode2,
   Globe,
@@ -23,6 +24,7 @@ import type {
   InspectedResource,
   NodeSummary,
   PodSummary,
+  PortForwardRule,
   PVCSummary,
   SecretSummary,
   ServiceSummary,
@@ -44,6 +46,7 @@ interface ResourceDrawerProps {
   configMaps: ConfigMapSummary[]
   secrets: SecretSummary[]
   pvcs: PVCSummary[]
+  portForwards?: PortForwardRule[]
   canWrite?: boolean
   onClose: () => void
   onChanged: (notice: string) => void
@@ -80,6 +83,7 @@ export function ResourceDrawer({
   configMaps,
   secrets,
   pvcs,
+  portForwards = [],
   canWrite = true,
   onClose,
   onChanged,
@@ -92,11 +96,19 @@ export function ResourceDrawer({
   const [actionBusy, setActionBusy] = useState(false)
   const [replicasDraft, setReplicasDraft] = useState(1)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [pfTargetPort, setPfTargetPort] = useState('')
+  const [pfHostPort, setPfHostPort] = useState('')
+  const [pfBindAddr, setPfBindAddr] = useState<'0.0.0.0' | '127.0.0.1'>('0.0.0.0')
+  const [pfBusy, setPfBusy] = useState(false)
+  const [pfErr, setPfErr] = useState('')
 
   useEffect(() => {
     if (!resource) return
     setTab(resource.initialTab || 'details')
     setConfirmDelete(false)
+    setPfTargetPort('')
+    setPfHostPort('')
+    setPfErr('')
     setLoadingYaml(true)
     api
       .getYaml(resource.kind, resource.namespace, resource.name)
@@ -603,6 +615,133 @@ export function ResourceDrawer({
                   <LabelChips labels={matchedService.selector} />
                 </>
               )}
+
+              {(matchedService || matchedPod) && (() => {
+                const defaultPort = matchedService?.ports?.[0]?.port || matchedPod?.containers?.[0]?.ports?.[0] || 3306
+                const attached = portForwards.filter(
+                  (pf) =>
+                    pf.targetKind === resource.kind &&
+                    pf.namespace === resource.namespace &&
+                    pf.targetName === resource.name,
+                )
+                const hostName = typeof window !== 'undefined' ? window.location.hostname : 'vps-ip'
+                return (
+                  <div className="p-4 rounded-xl bg-[#0d1424] border border-slate-800 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-violet-400">
+                        <ArrowRightLeft className="w-4 h-4" />
+                        Expose via VPS IP (Port Forward)
+                      </div>
+                      <span className="text-[11px] font-mono text-slate-400">TCP → {hostName}:port</span>
+                    </div>
+
+                    {attached.map((pf) => {
+                      const endpoint = pf.listenAddr === '0.0.0.0' ? `${hostName}:${pf.listenPort}` : `127.0.0.1:${pf.listenPort}`
+                      return (
+                        <div key={pf.id} className="px-3 py-2 rounded-lg bg-[#060a14] border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                          <div className="flex items-center gap-2">
+                            <span className={`w-2 h-2 rounded-full ${pf.active ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                            <span className="text-cyan-300 font-bold">{endpoint}</span>
+                            <span className="text-slate-400">→ :{pf.targetPort}</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                              {pf.listenAddr}
+                            </span>
+                          </div>
+                          {canWrite && (
+                            <button
+                              type="button"
+                              disabled={pfBusy}
+                              onClick={async () => {
+                                setPfBusy(true)
+                                setPfErr('')
+                                try {
+                                  await api.deletePortForward(pf.id)
+                                  onChanged(`Stopped forward on port ${pf.listenPort}`)
+                                } catch (err) {
+                                  setPfErr((err as Error).message)
+                                } finally {
+                                  setPfBusy(false)
+                                }
+                              }}
+                              className="px-2 py-1 rounded border border-rose-500/35 text-rose-300 hover:bg-rose-500/15 text-[11px] cursor-pointer"
+                            >
+                              Stop
+                            </button>
+                          )}
+                        </div>
+                      )
+                    })}
+
+                    {pfErr && (
+                      <div className="px-3 py-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 text-rose-300 text-[11px] font-mono">
+                        {pfErr}
+                      </div>
+                    )}
+
+                    {canWrite && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end text-xs">
+                        <div>
+                          <label className="block text-[10px] text-slate-400 uppercase mb-1">K8s Port</label>
+                          <input
+                            type="number"
+                            value={pfTargetPort || String(defaultPort)}
+                            onChange={(e) => setPfTargetPort(e.target.value)}
+                            className="w-full rounded-lg border border-slate-700 bg-[#060a14] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 uppercase mb-1">VPS Port</label>
+                          <input
+                            type="number"
+                            value={pfHostPort || String(defaultPort)}
+                            onChange={(e) => setPfHostPort(e.target.value)}
+                            className="w-full rounded-lg border border-slate-700 bg-[#060a14] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 uppercase mb-1">Bind</label>
+                          <select
+                            value={pfBindAddr}
+                            onChange={(e) => setPfBindAddr(e.target.value as '0.0.0.0' | '127.0.0.1')}
+                            className="w-full rounded-lg border border-slate-700 bg-[#060a14] px-2 py-1.5 text-xs text-slate-100"
+                          >
+                            <option value="0.0.0.0">0.0.0.0 (Global)</option>
+                            <option value="127.0.0.1">127.0.0.1 (Local)</option>
+                          </select>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={pfBusy}
+                          onClick={async () => {
+                            const tp = Number(pfTargetPort || defaultPort)
+                            const lp = Number(pfHostPort || defaultPort)
+                            setPfBusy(true)
+                            setPfErr('')
+                            try {
+                              const rule = await api.createPortForward({
+                                targetKind: resource.kind as 'Service' | 'Pod',
+                                namespace: resource.namespace,
+                                targetName: resource.name,
+                                targetPort: tp,
+                                listenAddr: pfBindAddr,
+                                listenPort: lp,
+                              })
+                              onChanged(`Exposed ${rule.listenAddr}:${rule.listenPort} → ${resource.name}:${tp}`)
+                            } catch (err) {
+                              setPfErr((err as Error).message)
+                            } finally {
+                              setPfBusy(false)
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 font-semibold cursor-pointer disabled:opacity-40"
+                        >
+                          {pfBusy ? 'Binding...' : 'Forward Port'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
 
               {matchedIngress && (
                 <>

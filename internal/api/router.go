@@ -13,6 +13,7 @@ import (
 	"github.com/zetnix/zetnix/internal/auth"
 	"github.com/zetnix/zetnix/internal/config"
 	"github.com/zetnix/zetnix/internal/driver"
+	"github.com/zetnix/zetnix/internal/portforward"
 )
 
 // Server wires Zetnix REST, SSE, WebSocket, and SPA static handlers.
@@ -20,6 +21,7 @@ type Server struct {
 	cfg        config.Config
 	manager    *driver.Manager
 	users      *auth.Store
+	forwards   *portforward.Manager
 	uiFS       fs.FS
 	mux        *http.ServeMux
 	authSecret []byte
@@ -36,10 +38,20 @@ func NewServer(cfg config.Config, manager *driver.Manager, uiFS fs.FS) http.Hand
 
 // NewServerWithStore creates and configures the HTTP handler tree with an explicit user store.
 func NewServerWithStore(cfg config.Config, manager *driver.Manager, users *auth.Store, uiFS fs.FS) http.Handler {
+	forwards, err := portforward.NewManager(cfg.ForwardsFile, cfg.Addr, manager)
+	if err != nil {
+		log.Fatalf("failed to initialize port-forward manager: %v", err)
+	}
+	return NewServerWithDeps(cfg, manager, users, forwards, uiFS)
+}
+
+// NewServerWithDeps creates and configures the HTTP handler tree with explicit dependencies.
+func NewServerWithDeps(cfg config.Config, manager *driver.Manager, users *auth.Store, forwards *portforward.Manager, uiFS fs.FS) http.Handler {
 	s := &Server{
 		cfg:        cfg,
 		manager:    manager,
 		users:      users,
+		forwards:   forwards,
 		uiFS:       uiFS,
 		mux:        http.NewServeMux(),
 		authSecret: newAuthSecret(),
@@ -95,6 +107,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/workloads/scale", s.handleScaleWorkload)
 	s.mux.HandleFunc("POST /api/v1/workloads/restart", s.handleRestartWorkload)
 	s.mux.HandleFunc("POST /api/v1/demo/chaos", s.handleTriggerChaos)
+
+	// Host TCP port forwarding (VPS IP -> Kubernetes Service / Pod)
+	s.mux.HandleFunc("GET /api/v1/portforwards", s.handleListPortForwards)
+	s.mux.HandleFunc("POST /api/v1/portforwards", s.handleCreatePortForward)
+	s.mux.HandleFunc("DELETE /api/v1/portforwards/{id}", s.handleDeletePortForward)
 
 	// Real-time streams (SSE & WebSocket)
 	s.mux.HandleFunc("GET /api/v1/watch", s.handleWatchSSE)

@@ -10,6 +10,7 @@ import type {
   NamespaceSummary,
   NodeSummary,
   PodSummary,
+  PortForwardRule,
   PVCSummary,
   SecretSummary,
   ServiceSummary,
@@ -161,6 +162,24 @@ export const api = {
   triggerChaos: (ns: string) =>
     req<{ message: string }>(`/api/v1/demo/chaos?namespace=${nsQuery(ns)}`, {
       method: 'POST',
+    }),
+  listPortForwards: () =>
+    req<{ forwards: PortForwardRule[]; persistent: boolean }>('/api/v1/portforwards'),
+  createPortForward: (payload: {
+    targetKind: 'Service' | 'Pod'
+    namespace: string
+    targetName: string
+    targetPort: number
+    listenAddr: '0.0.0.0' | '127.0.0.1'
+    listenPort: number
+  }) =>
+    req<PortForwardRule>('/api/v1/portforwards', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deletePortForward: (id: string) =>
+    req<{ deleted: boolean }>(`/api/v1/portforwards/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     }),
 }
 

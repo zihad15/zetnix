@@ -12,20 +12,21 @@ import (
 )
 
 type clusterSnapshot struct {
-	Cluster    driver.ClusterStatus      `json:"cluster"`
-	Overview   *driver.ClusterOverview   `json:"overview"`
-	Topology   *driver.TopologyGraph     `json:"topology"`
-	Namespaces []driver.NamespaceSummary `json:"namespaces"`
-	Nodes      []driver.NodeSummary      `json:"nodes"`
-	Pods       []driver.PodSummary       `json:"pods"`
-	Workloads  []driver.WorkloadSummary  `json:"workloads"`
-	Services   []driver.ServiceSummary   `json:"services"`
-	Ingresses  []driver.IngressSummary   `json:"ingresses"`
-	ConfigMaps []driver.ConfigMapSummary `json:"configMaps"`
-	Secrets    []driver.SecretSummary    `json:"secrets"`
-	PVCs       []driver.PVCSummary       `json:"pvcs"`
-	Events     []driver.EventSummary     `json:"events"`
-	Errors     []string                  `json:"errors,omitempty"`
+	Cluster      driver.ClusterStatus      `json:"cluster"`
+	Overview     *driver.ClusterOverview   `json:"overview"`
+	Topology     *driver.TopologyGraph     `json:"topology"`
+	Namespaces   []driver.NamespaceSummary `json:"namespaces"`
+	Nodes        []driver.NodeSummary      `json:"nodes"`
+	Pods         []driver.PodSummary       `json:"pods"`
+	Workloads    []driver.WorkloadSummary  `json:"workloads"`
+	Services     []driver.ServiceSummary   `json:"services"`
+	Ingresses    []driver.IngressSummary   `json:"ingresses"`
+	ConfigMaps   []driver.ConfigMapSummary `json:"configMaps"`
+	Secrets      []driver.SecretSummary    `json:"secrets"`
+	PVCs         []driver.PVCSummary       `json:"pvcs"`
+	Events       []driver.EventSummary     `json:"events"`
+	PortForwards []driver.PortForwardRule  `json:"portForwards"`
+	Errors       []string                  `json:"errors,omitempty"`
 }
 
 // handleSnapshot fetches every resource kind once in parallel and derives Overview + Topology in memory.
@@ -199,6 +200,11 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	snap.Secrets = filterByNamespace(snap.Secrets, u, func(x driver.SecretSummary) string { return x.Namespace })
 	snap.PVCs = filterByNamespace(snap.PVCs, u, func(x driver.PVCSummary) string { return x.Namespace })
 	snap.Events = filterByNamespace(snap.Events, u, func(x driver.EventSummary) string { return x.Namespace })
+	if s.forwards != nil {
+		snap.PortForwards = filterByNamespace(s.forwards.List(), u, func(x driver.PortForwardRule) string { return x.Namespace })
+	} else {
+		snap.PortForwards = []driver.PortForwardRule{}
+	}
 
 	snap.Overview = buildOverviewFromData(ns, snap.Namespaces, snap.Nodes, snap.Pods, snap.Workloads, snap.Services, snap.Ingresses, snap.PVCs, snap.Events, snap.Cluster.MetricsAvailable)
 	snap.Topology = topology.BuildFromData(ns, snap.Workloads, snap.Pods, snap.Services, snap.Ingresses, snap.PVCs)

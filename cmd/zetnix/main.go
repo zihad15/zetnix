@@ -18,6 +18,7 @@ import (
 	"github.com/zetnix/zetnix/internal/driver"
 	"github.com/zetnix/zetnix/internal/driver/demo"
 	"github.com/zetnix/zetnix/internal/driver/k8s"
+	"github.com/zetnix/zetnix/internal/portforward"
 	"github.com/zetnix/zetnix/web"
 )
 
@@ -83,12 +84,20 @@ func main() {
 		log.Printf("zetnix rbac: %d configured users (persistent=%v)", len(userStore.List()), userStore.Persistent())
 	}
 
+	forwardMgr, err := portforward.NewManager(cfg.ForwardsFile, cfg.Addr, manager)
+	if err != nil {
+		log.Fatalf("failed to initialize port-forward manager %q: %v", cfg.ForwardsFile, err)
+	}
+	if forwardMgr.Persistent() {
+		log.Printf("zetnix forwards: %d configured host TCP forwards (persistent=true)", len(forwardMgr.List()))
+	}
+
 	var uiFS fs.FS
 	if embedded, err := web.DistFS(); err == nil {
 		uiFS = embedded
 	}
 
-	handler := api.NewServerWithStore(cfg, manager, userStore, uiFS)
+	handler := api.NewServerWithDeps(cfg, manager, userStore, forwardMgr, uiFS)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           handler,
@@ -109,6 +118,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+	forwardMgr.Close()
 	manager.CloseAll()
 	log.Println("zetnix: graceful shutdown complete")
 }

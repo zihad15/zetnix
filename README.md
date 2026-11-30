@@ -4,7 +4,7 @@
 
 Zetnix compiles the entire React frontend and Go control-plane backend into a **single binary** (`//go:embed`) or minimal container image (~25 MB compressed), consuming ~15–30 MB RAM at runtime. It is designed to run cleanly on single-node VPS clusters (`k3s`, `k3d`, `kubeadm`, `microk8s`) as well as multi-node production environments.
 
-[![Release](https://img.shields.io/badge/version-v1.4.0-06b6d4?style=flat-square)](#)
+[![Release](https://img.shields.io/badge/version-v1.5.0-06b6d4?style=flat-square)](#)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go&logoColor=white)](#)
 [![React](https://img.shields.io/badge/React-18%20%2B%20TypeScript-61DAFB?style=flat-square&logo=react&logoColor=black)](#)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square)](LICENSE)
@@ -29,6 +29,7 @@ Zetnix compiles the entire React frontend and Go control-plane backend into a **
   - **API URL + Token**: Connect directly using a Kubernetes API endpoint and ServiceAccount Bearer Token.
   - **Built-in Demo Sandbox (`--demo`)**: Self-contained interactive Kubernetes simulator with realistic metrics, live logs, simulated container shell, and a Chaos trigger for testing or demos without a cluster.
 - **Built-in Login & OpenShift-Style Namespace RBAC**: Multi-user authentication (`admin`, `developer`, `viewer` roles) with bcrypt password hashes, `HttpOnly` HMAC-SHA256 session cookies, and server-side namespace scoping (including wildcards like `team-*`). Non-admin users only see and operate inside their assigned namespaces, with an integrated **Users & Access** management console and optional persistent JSON storage via `--users-file` / `ZETNIX_USERS_FILE`.
+- **Host TCP Port Forwarder (VPS Global Exposure)**: Expose any Kubernetes `Service` or `Pod` (MySQL, Postgres, Redis, internal APIs) directly onto the VPS host IP (`0.0.0.0:<port>` or `127.0.0.1:<port>`) over Kubernetes SPDY without recreating `k3d` port mappings, complete with automatic Pod-restart reconnection, RBAC scoping, and persistent rules via `--forwards-file` / `ZETNIX_FORWARDS_FILE`.
 
 ---
 
@@ -86,8 +87,8 @@ Unless `--demo` or `--kubeconfig` is specified explicitly, Zetnix automatically 
 ### 2. Run with Docker
 
 ```bash
-docker build -t zetnix:1.4.0 .
-docker run --rm -p 1504:1504 zetnix:1.4.0 --demo
+docker build -t zetnix:1.5.0 .
+docker run --rm -p 1504:1504 zetnix:1.5.0 --demo
 ```
 
 To mount your local kubeconfig into the container:
@@ -96,7 +97,7 @@ To mount your local kubeconfig into the container:
 docker run --rm -p 1504:1504 \
   -v ~/.kube/config:/home/zetnix/.kube/config:ro \
   -e KUBECONFIG=/home/zetnix/.kube/config \
-  zetnix:1.4.0
+  zetnix:1.5.0
 ```
 
 ---
@@ -158,10 +159,11 @@ ZETNIX_ADDR=0.0.0.0:1504
 # or set an explicit path:
 # KUBECONFIG=/root/.kube/config
 
-# Bootstrap admin credentials & persistent multi-user RBAC database (chmod 600)
+# Bootstrap admin credentials, persistent RBAC users, and persistent host port forwards (chmod 600)
 ZETNIX_AUTH_USER=admin
 ZETNIX_AUTH_PASS=replace-with-a-strong-password
 ZETNIX_USERS_FILE=/var/lib/zetnix/users.json
+ZETNIX_FORWARDS_FILE=/var/lib/zetnix/forwards.json
 
 # Keep false on public servers so users cannot upload external kubeconfigs/SSH keys from the UI
 ZETNIX_ALLOW_KUBECONFIG_UPLOAD=false
@@ -236,9 +238,9 @@ sudo systemctl restart zetnix
 
 1. Build the image (and import it if using `k3d`):
    ```bash
-   docker build -t zetnix:1.4.0 .
+   docker build -t zetnix:1.5.0 .
    # For k3d:
-   k3d image import zetnix:1.4.0 -c <your-cluster-name>
+   k3d image import zetnix:1.5.0 -c <your-cluster-name>
    ```
 2. Update the `password` inside `zetnix-auth` in [`deploy/k8s/zetnix.yaml`](deploy/k8s/zetnix.yaml), and optionally uncomment the `Ingress` block at the bottom of the manifest.
 3. Apply to your cluster:
@@ -275,6 +277,7 @@ All CLI flags have corresponding environment variables:
 | `--auth-user` | `ZETNIX_AUTH_USER` | `admin` | Bootstrap admin username when built-in login protection is enabled |
 | `--auth-pass` | `ZETNIX_AUTH_PASS` | `""` | Bootstrap admin password/token protecting API & UI |
 | `--users-file` | `ZETNIX_USERS_FILE` | `""` | Path to persistent bcrypt user & namespace RBAC store JSON file (`0600`) |
+| `--forwards-file` | `ZETNIX_FORWARDS_FILE` | `""` | Path to persistent host TCP port-forward rules JSON file (`0600`) |
 
 ### Multi-User Roles & Namespace Scoping (RBAC)
 
@@ -309,6 +312,7 @@ When signed in as an `admin`, open **Users & Access** in the sidebar to create o
 | `GET /api/v1/pods/{ns}/{pod}/exec` | WebSocket PTY container terminal |
 | `GET /api/v1/yaml` & `POST /api/v1/yaml/apply` | Fetch resource YAML and apply multi-document manifests |
 | `POST /api/v1/workloads/scale` & `restart` | Scale replicas or trigger rolling restarts |
+| `GET / POST / DELETE /api/v1/portforwards` | Manage persistent host-to-Kubernetes TCP port forwards (`0.0.0.0` / `127.0.0.1`) |
 
 ---
 

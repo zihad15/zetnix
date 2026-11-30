@@ -310,6 +310,21 @@ export interface UsersListResponse {
   persistent: boolean
 }
 
+export interface PortForwardRule {
+  id: string
+  targetKind: 'Service' | 'Pod'
+  namespace: string
+  targetName: string
+  targetPort: number
+  listenAddr: '0.0.0.0' | '127.0.0.1'
+  listenPort: number
+  createdBy?: string
+  createdAt: string
+  active: boolean
+  podName?: string
+  lastError?: string
+}
+
 export interface ClusterSnapshot {
   cluster: ClusterStatus
   overview: ClusterOverview
@@ -324,6 +339,7 @@ export interface ClusterSnapshot {
   secrets: SecretSummary[]
   pvcs: PVCSummary[]
   events: EventSummary[]
+  portForwards?: PortForwardRule[]
   errors?: string[]
 }
 

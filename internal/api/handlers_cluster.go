@@ -52,6 +52,9 @@ func (s *Server) handleClusterSwitch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if s.forwards != nil {
+		s.forwards.RestartAll()
+	}
 	writeJSON(w, http.StatusOK, s.manager.Status(r.Context()))
 }
 
@@ -95,6 +98,9 @@ func (s *Server) handleClusterConnect(w http.ResponseWriter, r *http.Request) {
 		Mode:    driver.ModeUploaded,
 		Active:  true,
 	}, drv)
+	if s.forwards != nil {
+		s.forwards.RestartAll()
+	}
 
 	writeJSON(w, http.StatusOK, s.manager.Status(r.Context()))
 }
@@ -134,6 +140,9 @@ func (s *Server) handleClusterConnectSSH(w http.ResponseWriter, r *http.Request)
 		Mode:    driver.ModeSSHTunnel,
 		Active:  true,
 	}, drv)
+	if s.forwards != nil {
+		s.forwards.RestartAll()
+	}
 
 	writeJSON(w, http.StatusOK, s.manager.Status(r.Context()))
 }
@@ -179,6 +188,9 @@ func (s *Server) handleClusterConnectToken(w http.ResponseWriter, r *http.Reques
 		Mode:    driver.ModeToken,
 		Active:  true,
 	}, drv)
+	if s.forwards != nil {
+		s.forwards.RestartAll()
+	}
 
 	writeJSON(w, http.StatusOK, s.manager.Status(r.Context()))
 }
@@ -197,6 +209,9 @@ func (s *Server) handleClusterDisconnect(w http.ResponseWriter, r *http.Request)
 	if err := s.manager.Disconnect(body.ID); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if s.forwards != nil {
+		s.forwards.RestartAll()
 	}
 	writeJSON(w, http.StatusOK, s.manager.Status(r.Context()))
 }

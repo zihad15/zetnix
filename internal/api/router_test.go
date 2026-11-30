@@ -42,8 +42,8 @@ func TestAPIRoutesWithDemoDriver(t *testing.T) {
 	// Health check
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"version":"1.4.0"`) {
-		t.Fatalf("expected 200 and version 1.4.0 on health, got code=%d body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"version":"1.5.0"`) {
+		t.Fatalf("expected 200 and version 1.5.0 on health, got code=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	// Consolidated snapshot endpoint
@@ -292,5 +292,30 @@ func TestNamespaceAndRoleRBAC(t *testing.T) {
 	rec = reqWithCookie(http.MethodDelete, "/api/v1/users/bob", "", adminCookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected admin to delete bob, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Port-Forward RBAC: viewer denied, developer scoped to staging & non-privileged ports
+	if rec := reqWithCookie(http.MethodPost, "/api/v1/portforwards",
+		`{"targetKind":"Service","namespace":"production","targetName":"checkout-api","targetPort":8080,"listenAddr":"127.0.0.1","listenPort":18330}`,
+		aliceCookie); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for alice forwarding unauthorized namespace production, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if rec := reqWithCookie(http.MethodPost, "/api/v1/portforwards",
+		`{"targetKind":"Service","namespace":"staging","targetName":"ml-recommender","targetPort":8080,"listenAddr":"127.0.0.1","listenPort":330}`,
+		aliceCookie); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for alice binding privileged port <1024, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	rec = reqWithCookie(http.MethodPost, "/api/v1/portforwards",
+		`{"targetKind":"Service","namespace":"staging","targetName":"ml-recommender","targetPort":8080,"listenAddr":"127.0.0.1","listenPort":18330}`,
+		aliceCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for alice forwarding in staging, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	var pfRule driver.PortForwardRule
+	if err := json.Unmarshal(rec.Body.Bytes(), &pfRule); err != nil || pfRule.ID == "" {
+		t.Fatalf("unexpected portforward create response: err=%v body=%s", err, rec.Body.String())
+	}
+	if rec := reqWithCookie(http.MethodDelete, "/api/v1/portforwards/"+pfRule.ID, "", aliceCookie); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting portforward, got %d (%s)", rec.Code, rec.Body.String())
 	}
 }

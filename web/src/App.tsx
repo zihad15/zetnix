@@ -14,6 +14,7 @@ import type {
   NodeSummary,
   Perspective,
   PodSummary,
+  PortForwardRule,
   PVCSummary,
   SecretSummary,
   ServiceSummary,
@@ -114,6 +115,7 @@ export default function App() {
   const [secrets, setSecrets] = useState<SecretSummary[]>([])
   const [pvcs, setPvcs] = useState<PVCSummary[]>([])
   const [events, setEvents] = useState<EventSummary[]>([])
+  const [portForwards, setPortForwards] = useState<PortForwardRule[]>([])
 
   const [history, setHistory] = useState<{ ts: string; cpuPct: number; memPct: number }[]>([])
   const [watchConnected, setWatchConnected] = useState(false)
@@ -198,6 +200,7 @@ export default function App() {
         setSecrets(Array.isArray(snap.secrets) ? snap.secrets : [])
         setPvcs(Array.isArray(snap.pvcs) ? snap.pvcs : [])
         setEvents(Array.isArray(snap.events) ? snap.events : [])
+        setPortForwards(Array.isArray(snap.portForwards) ? snap.portForwards : [])
         if (snap.overview) {
           setHistory((prev) => {
             const next = [
@@ -348,6 +351,7 @@ export default function App() {
     setSecrets([])
     setPvcs([])
     setEvents([])
+    setPortForwards([])
     setHistory([])
   }, [])
 
@@ -400,7 +404,7 @@ export default function App() {
             <ZetnixLogo size={34} live={false} />
             <div>
               <div className="font-extrabold text-base tracking-tight bg-gradient-to-r from-cyan-400 via-blue-400 to-violet-400 bg-clip-text text-transparent">
-                ZETNIX v1.4.0
+                ZETNIX v1.5.0
               </div>
               <div className="text-xs text-slate-400">Protected Kubernetes Console</div>
             </div>
@@ -564,7 +568,19 @@ export default function App() {
           )}
 
           {section === 'networking' && (
-            <NetworkingView services={visibleServices} ingresses={visibleIngresses} dark={dark} onInspect={setInspected} />
+            <NetworkingView
+              services={visibleServices}
+              ingresses={visibleIngresses}
+              pods={visiblePods}
+              portForwards={portForwards}
+              canWrite={canWrite}
+              dark={dark}
+              onInspect={setInspected}
+              onChanged={(msg) => {
+                showToast(msg)
+                loadAll(activeNS)
+              }}
+            />
           )}
 
           {section === 'storage' && (
@@ -632,6 +648,7 @@ export default function App() {
         configMaps={configMaps}
         secrets={secrets}
         pvcs={pvcs}
+        portForwards={portForwards}
         canWrite={canWrite}
         onClose={() => setInspected(null)}
         onChanged={(msg) => {

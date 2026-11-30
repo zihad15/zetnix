@@ -346,6 +346,32 @@ type ExecStreams struct {
 	ResizeCh <-chan TerminalSize
 }
 
+// PortForwardSpec configures a persistent Kubernetes-to-host TCP port forward.
+type PortForwardSpec struct {
+	ID         string    `json:"id"`
+	TargetKind string    `json:"targetKind"` // "Service" or "Pod"
+	Namespace  string    `json:"namespace"`
+	TargetName string    `json:"targetName"`
+	TargetPort int       `json:"targetPort"`
+	ListenAddr string    `json:"listenAddr"` // "0.0.0.0" or "127.0.0.1"
+	ListenPort int       `json:"listenPort"`
+	CreatedBy  string    `json:"createdBy,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// PortForwardRule represents a live or reconnecting host port-forward rule.
+type PortForwardRule struct {
+	PortForwardSpec
+	Active    bool   `json:"active"`
+	PodName   string `json:"podName,omitempty"`
+	LastError string `json:"lastError,omitempty"`
+}
+
+// PortForwarderDriver is optionally implemented by ClusterDrivers supporting TCP forwarding.
+type PortForwarderDriver interface {
+	StartPortForward(ctx context.Context, spec PortForwardSpec) (podName string, wait func() error, err error)
+}
+
 // ClusterDriver defines all operations supported against either a real K8s API or Demo Cluster.
 type ClusterDriver interface {
 	Info(ctx context.Context) ClusterStatus

@@ -22,3 +22,7 @@ kubeconfig*.yaml
 .DS_Store
 .idea/
 .vscode/
+
+# Local agent rules & skills
+AGENTS.md
+.agents/
