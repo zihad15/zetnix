@@ -126,27 +126,36 @@ Running Zetnix directly as a host `systemd` service keeps the control plane comp
 
 Pre-built service templates, env config (`chmod 0600`), reverse-proxy snippets, and an automated installer live in [`deploy/systemd/`](deploy/systemd/).
 
-#### 1. Prepare Binary & Run Automated Installer
+#### 1. Install Build Prerequisites & Run Installer
 
-Because `/bin/` is not committed to Git, a freshly cloned VPS needs a compiled Linux binary first. `install.sh` automatically resolves the binary in this order:
+On a fresh Linux VPS (Ubuntu/Debian), install **Go `1.26+`** and **Node.js `22 LTS`** (skip this step if **Docker** is already installed—`install.sh` automatically builds inside Docker as a fallback):
 
-1. **Docker already installed on the VPS (`k3d` / container hosts)** — just run the installer directly and it will build and extract a static Linux binary via Docker automatically (no Go or Node.js needed on the host):
-   ```bash
-   sudo bash deploy/systemd/install.sh
-   ```
-2. **No Docker/Go/Node.js on the VPS** — cross-compile once on your laptop/workstation, `scp` the binary, then run the installer:
-   ```bash
-   # On your laptop / workstation:
-   make cross-linux
-   scp bin/zetnix-linux-amd64 root@<vps-ip>:~/Projects/zetnix/bin/
+```bash
+# Install Node.js 22 LTS + curl/tar
+sudo apt-get update && sudo apt-get install -y curl tar ca-certificates
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
 
-   # On the VPS:
-   sudo bash deploy/systemd/install.sh
-   ```
-   *(Or pass any custom binary path directly: `sudo bash deploy/systemd/install.sh /tmp/zetnix-linux-amd64`.)*
-3. **Go `1.26+` & Node.js `20+` installed on the VPS** — `sudo bash deploy/systemd/install.sh` compiles natively via `make build`.
+# Install latest Go (1.26+)
+GO_VER=$(curl -fsSL https://go.dev/VERSION?m=text | head -n1)
+ARCH=$(dpkg --print-architecture)
+curl -fsSLO "https://go.dev/dl/${GO_VER}.linux-${ARCH}.tar.gz"
+sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf "${GO_VER}.linux-${ARCH}.tar.gz"
+rm -f "${GO_VER}.linux-${ARCH}.tar.gz"
+echo 'export PATH="/usr/local/go/bin:$PATH"' | sudo tee /etc/profile.d/go.sh
+export PATH="/usr/local/go/bin:$PATH"
+go version && node -v
+```
 
-This installs `/usr/local/bin/zetnix`, generates `/etc/zetnix/zetnix.env` (`chmod 0600`) with a random bootstrap admin password, configures `/var/lib/zetnix/users.json` for persistent RBAC accounts, and starts `zetnix.service`.
+*(On RHEL / Rocky / AlmaLinux / Fedora, replace the Node.js lines with `curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo bash - && sudo dnf install -y nodejs`.)*
+
+Then run the systemd installer from the repository root:
+
+```bash
+sudo bash deploy/systemd/install.sh
+```
+
+This compiles the frontend & Go binary (or builds via Docker if Go/Node aren't installed), copies `/usr/local/bin/zetnix`, generates `/etc/zetnix/zetnix.env` (`chmod 0600`) with a random bootstrap admin password, configures `/var/lib/zetnix/users.json` for persistent RBAC accounts, and starts `zetnix.service`.
 
 #### 2. Recommended Environment Settings (`/etc/zetnix/zetnix.env`)
 

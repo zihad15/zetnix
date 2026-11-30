@@ -8,6 +8,7 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+export PATH="/usr/local/go/bin:/usr/local/bin:${PATH}"
 
 BIN_SRC="${1:-}"
 if [ -n "${BIN_SRC}" ]; then
@@ -23,7 +24,10 @@ elif [ -x "${REPO_ROOT}/bin/zetnix" ]; then
   BIN_SRC="${REPO_ROOT}/bin/zetnix"
 elif command -v go >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
   echo "Building Zetnix UI + binary natively..."
-  make -C "${REPO_ROOT}" build
+  npm --prefix "${REPO_ROOT}/web" ci
+  npm --prefix "${REPO_ROOT}/web" run build
+  mkdir -p "${REPO_ROOT}/bin"
+  go build -ldflags="-s -w" -o "${REPO_ROOT}/bin/zetnix" "${REPO_ROOT}/cmd/zetnix"
   BIN_SRC="${REPO_ROOT}/bin/zetnix"
 elif command -v docker >/dev/null 2>&1; then
   echo "No binary in bin/ and Go/Node.js not installed; building static Linux binary via Docker..."
@@ -38,14 +42,9 @@ elif command -v docker >/dev/null 2>&1; then
   trap - EXIT
   BIN_SRC="${REPO_ROOT}/bin/zetnix"
 else
-  echo "No compiled binary found in bin/, and neither Docker nor Go/Node.js are installed." >&2
-  echo "" >&2
-  echo "Choose one of these options:" >&2
-  echo "  1. Cross-compile on your workstation and copy to VPS:" >&2
-  echo "       make cross-linux" >&2
-  echo "       scp bin/zetnix-linux-amd64 root@<vps-ip>:${REPO_ROOT}/bin/" >&2
-  echo "       sudo bash deploy/systemd/install.sh" >&2
-  echo "  2. Install Docker, OR install Go 1.26+ & Node.js 20+, then re-run this script." >&2
+  echo "No compiled binary found in bin/, and neither Go/Node.js nor Docker are installed." >&2
+  echo "Install Go 1.26+ & Node.js 20+ (or Docker) following the README Prerequisites, then re-run:" >&2
+  echo "  sudo bash deploy/systemd/install.sh" >&2
   exit 1
 fi
 
