@@ -126,13 +126,25 @@ Running Zetnix directly as a host `systemd` service keeps the control plane comp
 
 Pre-built service templates, env config (`chmod 0600`), reverse-proxy snippets, and an automated installer live in [`deploy/systemd/`](deploy/systemd/).
 
-#### 1. Automated Install (Recommended)
+#### 1. Prepare Binary & Run Automated Installer
 
-Build on your VPS (with Go `1.26+` + Node.js `20+`) or upload `bin/zetnix-linux-amd64` from `make cross-linux`, then run:
+Because `/bin/` is not committed to Git, a freshly cloned VPS needs a compiled Linux binary first. `install.sh` automatically resolves the binary in this order:
 
-```bash
-sudo bash deploy/systemd/install.sh
-```
+1. **Docker already installed on the VPS (`k3d` / container hosts)** — just run the installer directly and it will build and extract a static Linux binary via Docker automatically (no Go or Node.js needed on the host):
+   ```bash
+   sudo bash deploy/systemd/install.sh
+   ```
+2. **No Docker/Go/Node.js on the VPS** — cross-compile once on your laptop/workstation, `scp` the binary, then run the installer:
+   ```bash
+   # On your laptop / workstation:
+   make cross-linux
+   scp bin/zetnix-linux-amd64 root@<vps-ip>:~/Projects/zetnix/bin/
+
+   # On the VPS:
+   sudo bash deploy/systemd/install.sh
+   ```
+   *(Or pass any custom binary path directly: `sudo bash deploy/systemd/install.sh /tmp/zetnix-linux-amd64`.)*
+3. **Go `1.26+` & Node.js `20+` installed on the VPS** — `sudo bash deploy/systemd/install.sh` compiles natively via `make build`.
 
 This installs `/usr/local/bin/zetnix`, generates `/etc/zetnix/zetnix.env` (`chmod 0600`) with a random bootstrap admin password, configures `/var/lib/zetnix/users.json` for persistent RBAC accounts, and starts `zetnix.service`.
 

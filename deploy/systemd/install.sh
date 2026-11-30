@@ -9,18 +9,43 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-BIN_SRC=""
-if [ -x "${REPO_ROOT}/bin/zetnix-linux-amd64" ] && [ "$(uname -m)" = "x86_64" ]; then
+BIN_SRC="${1:-}"
+if [ -n "${BIN_SRC}" ]; then
+  if [ ! -f "${BIN_SRC}" ]; then
+    echo "Specified binary not found: ${BIN_SRC}" >&2
+    exit 1
+  fi
+elif [ -x "${REPO_ROOT}/bin/zetnix-linux-amd64" ] && [ "$(uname -m)" = "x86_64" ]; then
   BIN_SRC="${REPO_ROOT}/bin/zetnix-linux-amd64"
+elif [ -x "${REPO_ROOT}/bin/zetnix-linux-arm64" ] && { [ "$(uname -m)" = "aarch64" ] || [ "$(uname -m)" = "arm64" ]; }; then
+  BIN_SRC="${REPO_ROOT}/bin/zetnix-linux-arm64"
 elif [ -x "${REPO_ROOT}/bin/zetnix" ]; then
   BIN_SRC="${REPO_ROOT}/bin/zetnix"
 elif command -v go >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
-  echo "Building Zetnix UI + binary from source..."
+  echo "Building Zetnix UI + binary natively..."
   make -C "${REPO_ROOT}" build
   BIN_SRC="${REPO_ROOT}/bin/zetnix"
+elif command -v docker >/dev/null 2>&1; then
+  echo "No binary in bin/ and Go/Node.js not installed; building static Linux binary via Docker..."
+  mkdir -p "${REPO_ROOT}/bin"
+  docker build --target go-builder -t zetnix-builder:tmp "${REPO_ROOT}"
+  CID="$(docker create zetnix-builder:tmp)"
+  trap 'docker rm -f "${CID}" >/dev/null 2>&1 || true; docker rmi zetnix-builder:tmp >/dev/null 2>&1 || true' EXIT
+  docker cp "${CID}:/out/zetnix" "${REPO_ROOT}/bin/zetnix"
+  chmod 0755 "${REPO_ROOT}/bin/zetnix"
+  docker rm -f "${CID}" >/dev/null 2>&1 || true
+  docker rmi zetnix-builder:tmp >/dev/null 2>&1 || true
+  trap - EXIT
+  BIN_SRC="${REPO_ROOT}/bin/zetnix"
 else
-  echo "No compiled binary found in bin/ and Go/Node.js are not installed." >&2
-  echo "Either build bin/zetnix-linux-amd64 with 'make cross-linux' first, or install Go 1.26+ & Node.js 20+." >&2
+  echo "No compiled binary found in bin/, and neither Docker nor Go/Node.js are installed." >&2
+  echo "" >&2
+  echo "Choose one of these options:" >&2
+  echo "  1. Cross-compile on your workstation and copy to VPS:" >&2
+  echo "       make cross-linux" >&2
+  echo "       scp bin/zetnix-linux-amd64 root@<vps-ip>:${REPO_ROOT}/bin/" >&2
+  echo "       sudo bash deploy/systemd/install.sh" >&2
+  echo "  2. Install Docker, OR install Go 1.26+ & Node.js 20+, then re-run this script." >&2
   exit 1
 fi
 
