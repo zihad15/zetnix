@@ -150,8 +150,9 @@ The installer builds the frontend & Go binary (or builds via Docker if Go/Node a
 #### 2. Recommended Environment Settings (`/etc/zetnix/zetnix.env`)
 
 ```dotenv
-# Bind to loopback behind Caddy/Nginx HTTPS reverse proxy (recommended):
-ZETNIX_ADDR=127.0.0.1:1504
+# Listen on all interfaces (0.0.0.0:1504) with built-in login protection active.
+# Tighten to 127.0.0.1:1504 once fronted by Caddy/Nginx HTTPS reverse proxy on the same host:
+ZETNIX_ADDR=0.0.0.0:1504
 
 # Leave commented for auto-discovery (/root/.kube/config, k3s.yaml, rke2.yaml, admin.conf),
 # or set an explicit path:
@@ -166,7 +167,7 @@ ZETNIX_USERS_FILE=/var/lib/zetnix/users.json
 ZETNIX_ALLOW_KUBECONFIG_UPLOAD=false
 ```
 
-> If you don't have a domain/reverse proxy yet and only access over private LAN/VPN, change `ZETNIX_ADDR=:1504` and restrict port `1504` via firewall, or keep `127.0.0.1:1504` and tunnel safely with `ssh -L 1504:127.0.0.1:1504 root@<vps-ip>`.
+> If you put **Caddy** or **Nginx** in front on port 443, switch `ZETNIX_ADDR` to `127.0.0.1:1504` (or keep `0.0.0.0:1504` and block port `1504` in `ufw` so external traffic enters only through HTTPS).
 
 #### 3. Recommended Systemd Unit ([`deploy/systemd/zetnix.service`](deploy/systemd/zetnix.service))
 
