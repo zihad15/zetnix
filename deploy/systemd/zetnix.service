@@ -8,11 +8,15 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=/var/lib/zetnix
 StateDirectory=zetnix
+Environment=HOME=/root
 EnvironmentFile=/etc/zetnix/zetnix.env
 ExecStart=/usr/local/bin/zetnix
 Restart=always
 RestartSec=3
+TimeoutStopSec=15
 LimitNOFILE=65536
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target

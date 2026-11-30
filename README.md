@@ -124,22 +124,101 @@ Running Zetnix directly on the same VPS or inside the Kubernetes cluster elimina
 
 Running Zetnix directly as a host `systemd` service keeps the control plane completely independent of cluster workloads—even if pods, Ingress/Traefik, or deployments are restarted or deleted, the Zetnix UI stays online.
 
-Pre-built service templates, env config (`chmod 0600`), reverse-proxy snippets, and an installer script live in [`deploy/systemd/`](deploy/systemd/):
+Pre-built service templates, env config (`chmod 0600`), reverse-proxy snippets, and an automated installer live in [`deploy/systemd/`](deploy/systemd/).
 
-- **Automated install on the VPS** (cross-compile `make cross-linux` first or build natively on the host):
-  ```bash
-  sudo bash deploy/systemd/install.sh
+#### 1. Automated Install (Recommended)
+
+Build on your VPS (with Go `1.26+` + Node.js `20+`) or upload `bin/zetnix-linux-amd64` from `make cross-linux`, then run:
+
+```bash
+sudo bash deploy/systemd/install.sh
+```
+
+This installs `/usr/local/bin/zetnix`, generates `/etc/zetnix/zetnix.env` (`chmod 0600`) with a random bootstrap admin password, configures `/var/lib/zetnix/users.json` for persistent RBAC accounts, and starts `zetnix.service`.
+
+#### 2. Recommended Environment Settings (`/etc/zetnix/zetnix.env`)
+
+```dotenv
+# Bind to loopback behind Caddy/Nginx HTTPS reverse proxy (recommended):
+ZETNIX_ADDR=127.0.0.1:9090
+
+# Leave commented for auto-discovery (/root/.kube/config, k3s.yaml, rke2.yaml, admin.conf),
+# or set an explicit path:
+# KUBECONFIG=/root/.kube/config
+
+# Bootstrap admin credentials & persistent multi-user RBAC database (chmod 600)
+ZETNIX_AUTH_USER=admin
+ZETNIX_AUTH_PASS=replace-with-a-strong-password
+ZETNIX_USERS_FILE=/var/lib/zetnix/users.json
+
+# Keep false on public servers so users cannot upload external kubeconfigs/SSH keys from the UI
+ZETNIX_ALLOW_KUBECONFIG_UPLOAD=false
+```
+
+> If you don't have a domain/reverse proxy yet and only access over private LAN/VPN, change `ZETNIX_ADDR=:8080` and restrict port `8080` via firewall, or keep `127.0.0.1:9090` and tunnel safely with `ssh -L 9090:127.0.0.1:9090 root@<vps-ip>`.
+
+#### 3. Recommended Systemd Unit ([`deploy/systemd/zetnix.service`](deploy/systemd/zetnix.service))
+
+```ini
+[Unit]
+Description=Zetnix Kubernetes Control Plane
+Documentation=https://github.com/zihad15/zetnix
+After=network-online.target docker.service k3s.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/var/lib/zetnix
+StateDirectory=zetnix
+Environment=HOME=/root
+EnvironmentFile=/etc/zetnix/zetnix.env
+ExecStart=/usr/local/bin/zetnix
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+LimitNOFILE=65536
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Useful service commands:
+
+```bash
+sudo systemctl status zetnix
+sudo journalctl -u zetnix -f
+sudo systemctl restart zetnix
+```
+
+#### 4. Recommended HTTPS Reverse Proxy
+
+- **Option 1 — Caddy** (automatic Let's Encrypt TLS + zero extra SSE/WebSocket config, see [`deploy/systemd/Caddyfile.example`](deploy/systemd/Caddyfile.example)):
+  ```caddyfile
+  zetnix.example.com {
+      reverse_proxy 127.0.0.1:9090
+  }
   ```
-  The installer copies `/usr/local/bin/zetnix`, creates `/etc/zetnix/zetnix.env` with a generated bootstrap admin password (`chmod 0600`), enables `ZETNIX_USERS_FILE=/var/lib/zetnix/users.json`, and starts `zetnix.service`.
+- **Option 2 — Nginx** (includes WebSocket PTY headers + `proxy_buffering off` so live Logs/Watch SSE streams flush immediately, see [`deploy/systemd/nginx.conf.example`](deploy/systemd/nginx.conf.example)):
+  ```nginx
+  server {
+      listen 80;
+      server_name zetnix.example.com;
 
-- **Manual cross-compile from your workstation**:
-  ```bash
-  make cross-linux
-  scp bin/zetnix-linux-amd64 deploy/systemd/zetnix.service deploy/systemd/zetnix.env.example root@<vps-ip>:/tmp/
+      location / {
+          proxy_pass http://127.0.0.1:9090;
+          proxy_http_version 1.1;
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection "upgrade";
+          proxy_set_header Host $host;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_buffering off;
+          proxy_cache off;
+          proxy_read_timeout 3600s;
+      }
+  }
   ```
-  Then install [`deploy/systemd/zetnix.service`](deploy/systemd/zetnix.service) to `/etc/systemd/system/zetnix.service` and [`deploy/systemd/zetnix.env.example`](deploy/systemd/zetnix.env.example) to `/etc/zetnix/zetnix.env` (`chmod 600`).
-
-Then front `127.0.0.1:9090` with **Caddy** ([`deploy/systemd/Caddyfile.example`](deploy/systemd/Caddyfile.example)) or **Nginx** ([`deploy/systemd/nginx.conf.example`](deploy/systemd/nginx.conf.example)) for HTTPS, SSE watch/log streaming, and WebSocket terminal upgrades.
 
 ### Option B: Deploy In-Cluster (`k3s` / `k3d` / `kubeadm`)
 
