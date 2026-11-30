@@ -10,27 +10,22 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 export PATH="/usr/local/go/bin:/usr/local/bin:${PATH}"
 
-BIN_SRC="${1:-}"
-if [ -n "${BIN_SRC}" ]; then
+BIN_SRC=""
+if [ -n "${1:-}" ] && [ "${1:-}" != "--prebuilt" ]; then
+  BIN_SRC="$1"
   if [ ! -f "${BIN_SRC}" ]; then
     echo "Specified binary not found: ${BIN_SRC}" >&2
     exit 1
   fi
-elif [ -x "${REPO_ROOT}/bin/zetnix-linux-amd64" ] && [ "$(uname -m)" = "x86_64" ]; then
-  BIN_SRC="${REPO_ROOT}/bin/zetnix-linux-amd64"
-elif [ -x "${REPO_ROOT}/bin/zetnix-linux-arm64" ] && { [ "$(uname -m)" = "aarch64" ] || [ "$(uname -m)" = "arm64" ]; }; then
-  BIN_SRC="${REPO_ROOT}/bin/zetnix-linux-arm64"
-elif [ -x "${REPO_ROOT}/bin/zetnix" ]; then
-  BIN_SRC="${REPO_ROOT}/bin/zetnix"
-elif command -v go >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
-  echo "Building Zetnix UI + binary natively..."
+elif [ "${1:-}" != "--prebuilt" ] && command -v go >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+  echo "Building Zetnix UI + binary from source..."
   npm --prefix "${REPO_ROOT}/web" ci
   npm --prefix "${REPO_ROOT}/web" run build
   mkdir -p "${REPO_ROOT}/bin"
   go build -ldflags="-s -w" -o "${REPO_ROOT}/bin/zetnix" "${REPO_ROOT}/cmd/zetnix"
   BIN_SRC="${REPO_ROOT}/bin/zetnix"
-elif command -v docker >/dev/null 2>&1; then
-  echo "No binary in bin/ and Go/Node.js not installed; building static Linux binary via Docker..."
+elif [ "${1:-}" != "--prebuilt" ] && command -v docker >/dev/null 2>&1; then
+  echo "Go/Node.js not found; building static Linux binary via Docker..."
   mkdir -p "${REPO_ROOT}/bin"
   docker build --target go-builder -t zetnix-builder:tmp "${REPO_ROOT}"
   CID="$(docker create zetnix-builder:tmp)"
@@ -40,6 +35,12 @@ elif command -v docker >/dev/null 2>&1; then
   docker rm -f "${CID}" >/dev/null 2>&1 || true
   docker rmi zetnix-builder:tmp >/dev/null 2>&1 || true
   trap - EXIT
+  BIN_SRC="${REPO_ROOT}/bin/zetnix"
+elif [ -x "${REPO_ROOT}/bin/zetnix-linux-amd64" ] && [ "$(uname -m)" = "x86_64" ]; then
+  BIN_SRC="${REPO_ROOT}/bin/zetnix-linux-amd64"
+elif [ -x "${REPO_ROOT}/bin/zetnix-linux-arm64" ] && { [ "$(uname -m)" = "aarch64" ] || [ "$(uname -m)" = "arm64" ]; }; then
+  BIN_SRC="${REPO_ROOT}/bin/zetnix-linux-arm64"
+elif [ -x "${REPO_ROOT}/bin/zetnix" ]; then
   BIN_SRC="${REPO_ROOT}/bin/zetnix"
 else
   echo "No compiled binary found in bin/, and neither Go/Node.js nor Docker are installed." >&2

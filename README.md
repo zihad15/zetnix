@@ -60,7 +60,7 @@ flowchart LR
 
 - **Go** `1.26+` (for building from source)
 - **Node.js** `20+` & **npm** (for building the React frontend)
-- *(Optional)* **Docker** for building container images
+- *(Optional)* **Make** (`apt install make`) and **Docker** for container builds
 
 ### 1. Build & Run Locally
 
@@ -68,7 +68,10 @@ flowchart LR
 git clone https://github.com/zihad15/zetnix.git
 cd zetnix
 
-make build
+npm --prefix web ci && npm --prefix web run build
+go build -ldflags="-s -w" -o bin/zetnix ./cmd/zetnix
+# (or simply: make build)
+
 ./bin/zetnix --addr :8080
 ```
 
@@ -100,25 +103,7 @@ docker run --rm -p 8080:8080 \
 
 ## Deploying on a VPS / Production
 
-Running Zetnix directly on the same VPS or inside the Kubernetes cluster eliminates SSH tunnel latency and gives sub-10ms API response times. Because Zetnix automatically discovers local kubeconfigs on startup, pulling and running it on a server with an existing Kubernetes cluster (`k3s`, `k3d`, `rke2`, or `kubeadm`) works out of the box.
-
-### Pull & Build Directly on the VPS
-
-- **Without installing Go/Node.js on the host** (uses multi-stage Docker build):
-  ```bash
-  git clone https://github.com/zihad15/zetnix.git
-  cd zetnix
-  docker build -t zetnix:1.4.0 .
-  ```
-- **Or compile natively on the VPS** (requires Node.js `20+` and Go `1.26+`):
-  ```bash
-  git pull
-  make build
-  ZETNIX_AUTH_USER=admin \
-  ZETNIX_AUTH_PASS="replace-with-a-strong-password" \
-  ZETNIX_USERS_FILE=/var/lib/zetnix/users.json \
-    ./bin/zetnix --addr 127.0.0.1:9090
-  ```
+Running Zetnix directly on the same VPS or inside the Kubernetes cluster eliminates SSH tunnel latency and gives sub-10ms API response times. Because Zetnix automatically discovers local kubeconfigs on startup, running it on a server with an existing Kubernetes cluster (`k3s`, `k3d`, `rke2`, or `kubeadm`) works out of the box.
 
 ### Option A: Systemd Service on Linux VPS + HTTPS Reverse Proxy (Recommended)
 
@@ -126,17 +111,22 @@ Running Zetnix directly as a host `systemd` service keeps the control plane comp
 
 Pre-built service templates, env config (`chmod 0600`), reverse-proxy snippets, and an automated installer live in [`deploy/systemd/`](deploy/systemd/).
 
-#### 1. Install Build Prerequisites & Run Installer
+#### 1. Clone, Install Prerequisites, & Run Automated Installer
 
-On a fresh Linux VPS (Ubuntu/Debian), install **Go `1.26+`** and **Node.js `22 LTS`** (skip this step if **Docker** is already installed—`install.sh` automatically builds inside Docker as a fallback):
+Clone the repository on your VPS:
 
 ```bash
-# Install Node.js 22 LTS + curl/tar
+git clone https://github.com/zihad15/zetnix.git
+cd zetnix
+```
+
+If **Docker** is already installed on your VPS (such as a `k3d` host), you can skip installing Go/Node.js—`install.sh` will automatically compile the binary inside Docker. Otherwise, install **Go `1.26+`** and **Node.js `22 LTS`** on Ubuntu/Debian:
+
+```bash
 sudo apt-get update && sudo apt-get install -y curl tar ca-certificates
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs
 
-# Install latest Go (1.26+)
 GO_VER=$(curl -fsSL https://go.dev/VERSION?m=text | head -n1)
 ARCH=$(dpkg --print-architecture)
 curl -fsSLO "https://go.dev/dl/${GO_VER}.linux-${ARCH}.tar.gz"
@@ -149,13 +139,13 @@ go version && node -v
 
 *(On RHEL / Rocky / AlmaLinux / Fedora, replace the Node.js lines with `curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo bash - && sudo dnf install -y nodejs`.)*
 
-Then run the systemd installer from the repository root:
+Then run the installer (this also handles future upgrades cleanly—just run `git pull && sudo bash deploy/systemd/install.sh` without overwriting `/etc/zetnix/zetnix.env`):
 
 ```bash
 sudo bash deploy/systemd/install.sh
 ```
 
-This compiles the frontend & Go binary (or builds via Docker if Go/Node aren't installed), copies `/usr/local/bin/zetnix`, generates `/etc/zetnix/zetnix.env` (`chmod 0600`) with a random bootstrap admin password, configures `/var/lib/zetnix/users.json` for persistent RBAC accounts, and starts `zetnix.service`.
+The installer builds the frontend & Go binary (or builds via Docker if Go/Node aren't installed), installs `/usr/local/bin/zetnix`, generates `/etc/zetnix/zetnix.env` (`chmod 0600`) with a random bootstrap admin password, configures `/var/lib/zetnix/users.json` for persistent RBAC accounts, and starts `zetnix.service`.
 
 #### 2. Recommended Environment Settings (`/etc/zetnix/zetnix.env`)
 
