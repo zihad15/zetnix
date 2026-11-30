@@ -65,7 +65,7 @@ flowchart LR
 ### 1. Build & Run Locally
 
 ```bash
-git clone https://github.com/<your-username>/zetnix.git
+git clone https://github.com/zihad15/zetnix.git
 cd zetnix
 
 make build
@@ -106,7 +106,7 @@ Running Zetnix directly on the same VPS or inside the Kubernetes cluster elimina
 
 - **Without installing Go/Node.js on the host** (uses multi-stage Docker build):
   ```bash
-  git clone https://github.com/<your-username>/zetnix.git
+  git clone https://github.com/zihad15/zetnix.git
   cd zetnix
   docker build -t zetnix:1.0.0 .
   ```

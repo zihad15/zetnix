@@ -1,6 +1,6 @@
 [Unit]
 Description=Zetnix Kubernetes Control Plane
-Documentation=https://github.com/zetnix/zetnix
+Documentation=https://github.com/zihad15/zetnix
 After=network-online.target docker.service k3s.service
 Wants=network-online.target
 
