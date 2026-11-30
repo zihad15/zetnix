@@ -4,7 +4,7 @@
 
 Zetnix compiles the entire React frontend and Go control-plane backend into a **single binary** (`//go:embed`) or minimal container image (~25 MB compressed), consuming ~15–30 MB RAM at runtime. It is designed to run cleanly on single-node VPS clusters (`k3s`, `k3d`, `kubeadm`, `microk8s`) as well as multi-node production environments.
 
-[![Release](https://img.shields.io/badge/version-v1.0.0-06b6d4?style=flat-square)](#)
+[![Release](https://img.shields.io/badge/version-v1.4.0-06b6d4?style=flat-square)](#)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go&logoColor=white)](#)
 [![React](https://img.shields.io/badge/React-18%20%2B%20TypeScript-61DAFB?style=flat-square&logo=react&logoColor=black)](#)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square)](LICENSE)
@@ -83,8 +83,8 @@ Unless `--demo` or `--kubeconfig` is specified explicitly, Zetnix automatically 
 ### 2. Run with Docker
 
 ```bash
-docker build -t zetnix:1.0.0 .
-docker run --rm -p 8080:8080 zetnix:1.0.0 --demo
+docker build -t zetnix:1.4.0 .
+docker run --rm -p 8080:8080 zetnix:1.4.0 --demo
 ```
 
 To mount your local kubeconfig into the container:
@@ -93,7 +93,7 @@ To mount your local kubeconfig into the container:
 docker run --rm -p 8080:8080 \
   -v ~/.kube/config:/home/zetnix/.kube/config:ro \
   -e KUBECONFIG=/home/zetnix/.kube/config \
-  zetnix:1.0.0
+  zetnix:1.4.0
 ```
 
 ---
@@ -108,7 +108,7 @@ Running Zetnix directly on the same VPS or inside the Kubernetes cluster elimina
   ```bash
   git clone https://github.com/zihad15/zetnix.git
   cd zetnix
-  docker build -t zetnix:1.0.0 .
+  docker build -t zetnix:1.4.0 .
   ```
 - **Or compile natively on the VPS** (requires Node.js `20+` and Go `1.26+`):
   ```bash
@@ -224,9 +224,9 @@ sudo systemctl restart zetnix
 
 1. Build the image (and import it if using `k3d`):
    ```bash
-   docker build -t zetnix:1.0.0 .
+   docker build -t zetnix:1.4.0 .
    # For k3d:
-   k3d image import zetnix:1.0.0 -c <your-cluster-name>
+   k3d image import zetnix:1.4.0 -c <your-cluster-name>
    ```
 2. Update the `password` inside `zetnix-auth` in [`deploy/k8s/zetnix.yaml`](deploy/k8s/zetnix.yaml), and optionally uncomment the `Ingress` block at the bottom of the manifest.
 3. Apply to your cluster:

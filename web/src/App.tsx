@@ -400,7 +400,7 @@ export default function App() {
             <ZetnixLogo size={34} live={false} />
             <div>
               <div className="font-extrabold text-base tracking-tight bg-gradient-to-r from-cyan-400 via-blue-400 to-violet-400 bg-clip-text text-transparent">
-                ZETNIX v1.0.0
+                ZETNIX v1.4.0
               </div>
               <div className="text-xs text-slate-400">Protected Kubernetes Console</div>
             </div>

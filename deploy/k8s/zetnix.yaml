@@ -64,7 +64,7 @@ spec:
       serviceAccountName: zetnix-console
       containers:
         - name: zetnix
-          image: zetnix:1.0.0
+          image: zetnix:1.4.0
           imagePullPolicy: IfNotPresent
           env:
             - name: ZETNIX_AUTH_USER

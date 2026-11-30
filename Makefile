@@ -28,7 +28,7 @@ test:
 	go test -count=1 ./...
 
 docker:
-	docker build -t zetnix:1.0.0 .
+	docker build -t zetnix:1.4.0 .
 
 clean:
 	rm -rf bin web/dist

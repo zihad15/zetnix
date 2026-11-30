@@ -42,8 +42,8 @@ func TestAPIRoutesWithDemoDriver(t *testing.T) {
 	// Health check
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"version":"1.0.0"`) {
-		t.Fatalf("expected 200 and version 1.0.0 on health, got code=%d body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"version":"1.4.0"`) {
+		t.Fatalf("expected 200 and version 1.4.0 on health, got code=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	// Consolidated snapshot endpoint
