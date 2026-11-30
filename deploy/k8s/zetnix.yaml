@@ -85,7 +85,7 @@ spec:
               value: "false"
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: 1504
           resources:
             requests:
               cpu: 25m

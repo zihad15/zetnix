@@ -46,7 +46,7 @@ func Load() Config {
 		}
 	}
 
-	defaultAddr := envOrDefault("ZETNIX_ADDR", ":8080")
+	defaultAddr := envOrDefault("ZETNIX_ADDR", ":1504")
 	defaultContext := os.Getenv("ZETNIX_CONTEXT")
 	defaultDemo := envBool("ZETNIX_DEMO", false)
 	defaultAllowUpload := envBool("ZETNIX_ALLOW_KUBECONFIG_UPLOAD", true)
@@ -57,7 +57,7 @@ func Load() Config {
 	defaultUsersFile := os.Getenv("ZETNIX_USERS_FILE")
 
 	var cfg Config
-	flag.StringVar(&cfg.Addr, "addr", defaultAddr, "HTTP listen address (e.g. :8080)")
+	flag.StringVar(&cfg.Addr, "addr", defaultAddr, "HTTP listen address (e.g. :1504)")
 	flag.StringVar(&cfg.Kubeconfig, "kubeconfig", defaultKubeconfig, "Path to kubeconfig file")
 	flag.StringVar(&cfg.Context, "context", defaultContext, "Kubeconfig context name override")
 	flag.BoolVar(&cfg.Demo, "demo", defaultDemo, "Start in built-in interactive demo cluster mode")

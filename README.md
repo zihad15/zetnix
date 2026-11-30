@@ -72,10 +72,10 @@ npm --prefix web ci && npm --prefix web run build
 go build -ldflags="-s -w" -o bin/zetnix ./cmd/zetnix
 # (or simply: make build)
 
-./bin/zetnix --addr :8080
+./bin/zetnix --addr :1504
 ```
 
-Open `http://localhost:8080`.
+Open `http://localhost:1504`.
 
 #### Automatic Cluster Discovery Order
 Unless `--demo` or `--kubeconfig` is specified explicitly, Zetnix automatically checks for a local cluster on startup in this order:
@@ -87,13 +87,13 @@ Unless `--demo` or `--kubeconfig` is specified explicitly, Zetnix automatically 
 
 ```bash
 docker build -t zetnix:1.4.0 .
-docker run --rm -p 8080:8080 zetnix:1.4.0 --demo
+docker run --rm -p 1504:1504 zetnix:1.4.0 --demo
 ```
 
 To mount your local kubeconfig into the container:
 
 ```bash
-docker run --rm -p 8080:8080 \
+docker run --rm -p 1504:1504 \
   -v ~/.kube/config:/home/zetnix/.kube/config:ro \
   -e KUBECONFIG=/home/zetnix/.kube/config \
   zetnix:1.4.0
@@ -151,7 +151,7 @@ The installer builds the frontend & Go binary (or builds via Docker if Go/Node a
 
 ```dotenv
 # Bind to loopback behind Caddy/Nginx HTTPS reverse proxy (recommended):
-ZETNIX_ADDR=127.0.0.1:9090
+ZETNIX_ADDR=127.0.0.1:1504
 
 # Leave commented for auto-discovery (/root/.kube/config, k3s.yaml, rke2.yaml, admin.conf),
 # or set an explicit path:
@@ -166,7 +166,7 @@ ZETNIX_USERS_FILE=/var/lib/zetnix/users.json
 ZETNIX_ALLOW_KUBECONFIG_UPLOAD=false
 ```
 
-> If you don't have a domain/reverse proxy yet and only access over private LAN/VPN, change `ZETNIX_ADDR=:8080` and restrict port `8080` via firewall, or keep `127.0.0.1:9090` and tunnel safely with `ssh -L 9090:127.0.0.1:9090 root@<vps-ip>`.
+> If you don't have a domain/reverse proxy yet and only access over private LAN/VPN, change `ZETNIX_ADDR=:1504` and restrict port `1504` via firewall, or keep `127.0.0.1:1504` and tunnel safely with `ssh -L 1504:127.0.0.1:1504 root@<vps-ip>`.
 
 #### 3. Recommended Systemd Unit ([`deploy/systemd/zetnix.service`](deploy/systemd/zetnix.service))
 
@@ -208,7 +208,7 @@ sudo systemctl restart zetnix
 - **Option 1 — Caddy** (automatic Let's Encrypt TLS + zero extra SSE/WebSocket config, see [`deploy/systemd/Caddyfile.example`](deploy/systemd/Caddyfile.example)):
   ```caddyfile
   zetnix.example.com {
-      reverse_proxy 127.0.0.1:9090
+      reverse_proxy 127.0.0.1:1504
   }
   ```
 - **Option 2 — Nginx** (includes WebSocket PTY headers + `proxy_buffering off` so live Logs/Watch SSE streams flush immediately, see [`deploy/systemd/nginx.conf.example`](deploy/systemd/nginx.conf.example)):
@@ -218,7 +218,7 @@ sudo systemctl restart zetnix
       server_name zetnix.example.com;
 
       location / {
-          proxy_pass http://127.0.0.1:9090;
+          proxy_pass http://127.0.0.1:1504;
           proxy_http_version 1.1;
           proxy_set_header Upgrade $http_upgrade;
           proxy_set_header Connection "upgrade";
@@ -246,12 +246,12 @@ sudo systemctl restart zetnix
    ```
 4. Access via port-forward or your Ingress domain:
    ```bash
-   kubectl -n zetnix-system port-forward svc/zetnix 8080:80
+   kubectl -n zetnix-system port-forward svc/zetnix 1504:80
    ```
 
 ### Option C: Connect Remotely via Built-in SSH Auto-Tunnel
 
-1. Run `./bin/zetnix --addr :8080` on your workstation.
+1. Run `./bin/zetnix --addr :1504` on your workstation.
 2. Open the **Cluster Connections** modal in the top bar → **VPS SSH Auto-Tunnel**.
 3. Enter your VPS IP/hostname, SSH port, username, and SSH key (or password).
 4. Zetnix establishes an in-process encrypted SSH tunnel, locates your remote kubeconfig automatically, and switches the console to your cluster.
@@ -264,7 +264,7 @@ All CLI flags have corresponding environment variables:
 
 | CLI Flag | Environment Variable | Default | Description |
 |---|---|---|---|
-| `--addr` | `ZETNIX_ADDR` | `:8080` | HTTP listen address |
+| `--addr` | `ZETNIX_ADDR` | `:1504` | HTTP listen address |
 | `--kubeconfig` | `KUBECONFIG` | `auto` | Path to kubeconfig file (auto-discovers `~/.kube/config`, `k3s.yaml`, `rke2.yaml`, `admin.conf`, or falls back to in-cluster / Demo mode) |
 | `--context` | `ZETNIX_CONTEXT` | `""` | Initial kubeconfig context override |
 | `--demo` | `ZETNIX_DEMO` | `false` | Force built-in interactive Demo Sandbox Cluster |

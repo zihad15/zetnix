@@ -5,7 +5,7 @@ server {
 
     # Redirect HTTP -> HTTPS once TLS certificates are configured (e.g. via certbot).
     location / {
-        proxy_pass http://127.0.0.1:9090;
+        proxy_pass http://127.0.0.1:1504;
         proxy_http_version 1.1;
 
         # WebSocket PTY terminal support (/api/v1/pods/.../exec)

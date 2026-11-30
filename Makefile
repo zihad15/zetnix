@@ -11,15 +11,15 @@ cross-linux: ui
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o bin/zetnix-linux-amd64 ./cmd/zetnix
 
 run: build
-	./bin/zetnix --addr :8080
+	./bin/zetnix --addr :1504
 
 demo: build
-	./bin/zetnix --demo --addr :8080
+	./bin/zetnix --demo --addr :1504
 
 dev-api:
 	mkdir -p web/dist
 	touch web/dist/.keep
-	go run ./cmd/zetnix --demo --addr :8080
+	go run ./cmd/zetnix --demo --addr :1504
 
 dev-ui:
 	npm --prefix web run dev

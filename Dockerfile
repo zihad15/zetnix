@@ -22,6 +22,6 @@ RUN apk add --no-cache ca-certificates tzdata && adduser -D -u 10001 zetnix
 USER zetnix
 WORKDIR /app
 COPY --from=go-builder /out/zetnix /usr/local/bin/zetnix
-EXPOSE 8080
+EXPOSE 1504
 ENTRYPOINT ["zetnix"]
-CMD ["--addr", ":8080"]
+CMD ["--addr", ":1504"]
