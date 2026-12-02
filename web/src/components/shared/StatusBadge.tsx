@@ -44,13 +44,13 @@ export function StatusBadge({ status }: { status: string }) {
   if (['running', 'ready', 'active', 'bound', 'healthy', 'complete', 'succeeded', 'normal'].includes(s)) {
     cls = 'bg-emerald-500/15 text-emerald-400 border-emerald-500/35'
     dot = 'bg-emerald-400'
-  } else if (['pending', 'progressing', 'updating', 'degraded', 'warning', 'terminating'].includes(s)) {
+  } else if (['pending', 'progressing', 'updating', 'degraded', 'warning', 'terminating', 'scaling', 'atmax', 'scalinglimited'].includes(s)) {
     cls = 'bg-amber-500/15 text-amber-400 border-amber-500/35'
     dot = 'bg-amber-400 animate-pulse'
   } else if (['crashloopbackoff', 'imagepullbackoff', 'failed', 'error', 'failing', 'notready', 'oomkilled'].includes(s)) {
     cls = 'bg-rose-500/15 text-rose-400 border-rose-500/35'
     dot = 'bg-rose-400 animate-ping'
-  } else if (s === 'scaled to 0' || s === 'suspended') {
+  } else if (s === 'scaled to 0' || s === 'suspended' || s === 'inactive') {
     cls = 'bg-slate-500/15 text-slate-400 border-slate-500/30'
     dot = 'bg-slate-500'
   }
@@ -76,10 +76,17 @@ export function KindBadge({ kind }: { kind: string }) {
     Service: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
     Ingress: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
     PersistentVolumeClaim: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
+    HorizontalPodAutoscaler: 'bg-pink-500/15 text-pink-400 border-pink-500/30',
+    HPA: 'bg-pink-500/15 text-pink-400 border-pink-500/30',
     Node: 'bg-teal-500/15 text-teal-400 border-teal-500/30',
   }
   const style = map[kind] || 'bg-slate-500/15 text-slate-400 border-slate-500/30'
-  const short = kind === 'PersistentVolumeClaim' ? 'PVC' : kind
+  const short =
+    kind === 'PersistentVolumeClaim'
+      ? 'PVC'
+      : kind === 'HorizontalPodAutoscaler'
+        ? 'HPA'
+        : kind
   return (
     <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold tracking-wide border ${style}`}>
       {short}

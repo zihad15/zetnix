@@ -42,8 +42,8 @@ func TestAPIRoutesWithDemoDriver(t *testing.T) {
 	// Health check
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"version":"1.5.0"`) {
-		t.Fatalf("expected 200 and version 1.5.0 on health, got code=%d body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"version":"1.6.0"`) {
+		t.Fatalf("expected 200 and version 1.6.0 on health, got code=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	// Consolidated snapshot endpoint
@@ -56,8 +56,15 @@ func TestAPIRoutesWithDemoDriver(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
 		t.Fatalf("unmarshal snapshot failed: %v", err)
 	}
-	if snap.Overview == nil || snap.Topology == nil || len(snap.Nodes) != 3 {
-		t.Fatalf("unexpected snapshot payload: overview=%v topo=%v nodes=%d", snap.Overview != nil, snap.Topology != nil, len(snap.Nodes))
+	if snap.Overview == nil || snap.Topology == nil || len(snap.Nodes) != 3 || len(snap.HPAs) < 2 || snap.Overview.HPAs != len(snap.HPAs) {
+		t.Fatalf("unexpected snapshot payload: overview=%v topo=%v nodes=%d hpas=%d", snap.Overview != nil, snap.Topology != nil, len(snap.Nodes), len(snap.HPAs))
+	}
+
+	// HPA list endpoint
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/hpas?namespace=all", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "checkout-api-hpa") {
+		t.Fatalf("expected seeded HPAs on /api/v1/hpas, got code=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	// Topology endpoint
@@ -243,6 +250,7 @@ func TestNamespaceAndRoleRBAC(t *testing.T) {
 		body   string
 	}{
 		{http.MethodGet, "/api/v1/snapshot?namespace=production", ""},
+		{http.MethodGet, "/api/v1/hpas?namespace=production", ""},
 		{http.MethodGet, "/api/v1/nodes", ""},
 		{http.MethodGet, "/api/v1/users", ""},
 		{http.MethodPost, "/api/v1/namespaces", `{"name":"team-x"}`},
@@ -251,12 +259,38 @@ func TestNamespaceAndRoleRBAC(t *testing.T) {
 		{http.MethodGet, "/api/v1/pods/production/edge-gateway/logs?follow=false", ""},
 		{http.MethodPost, "/api/v1/workloads/scale", `{"kind":"Deployment","namespace":"production","name":"edge-gateway","replicas":2}`},
 		{http.MethodPost, "/api/v1/yaml/apply", `{"yaml":"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: bad\n  namespace: production\ndata:\n  a: b"}`},
+		{http.MethodPost, "/api/v1/yaml/apply", `{"yaml":"apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: bad-hpa\n  namespace: production\nspec:\n  maxReplicas: 4\n  scaleTargetRef:\n    kind: Deployment\n    name: edge-gateway"}`},
 		{http.MethodPost, "/api/v1/yaml/apply", `{"yaml":"apiVersion: v1\nkind: Namespace\nmetadata:\n  name: hack"}`},
 	} {
 		r := reqWithCookie(tc.method, tc.path, tc.body, aliceCookie)
 		if r.Code != http.StatusForbidden {
 			t.Fatalf("expected 403 for alice on %s %s, got %d (%s)", tc.method, tc.path, r.Code, r.Body.String())
 		}
+	}
+
+	// Developer GET /api/v1/hpas?namespace=all only returns permitted staging HPAs
+	rec = reqWithCookie(http.MethodGet, "/api/v1/hpas?namespace=all", "", aliceCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for alice on scoped /api/v1/hpas, got %d", rec.Code)
+	}
+	var aliceHPAs []driver.HPASummary
+	if err := json.Unmarshal(rec.Body.Bytes(), &aliceHPAs); err != nil {
+		t.Fatalf("unmarshal alice HPAs: %v", err)
+	}
+	for _, hpa := range aliceHPAs {
+		if hpa.Namespace != "staging" {
+			t.Fatalf("leaked unauthorized HPA namespace %q to alice", hpa.Namespace)
+		}
+	}
+
+	// Developer CAN apply & delete HPA inside permitted "staging"
+	rec = reqWithCookie(http.MethodPost, "/api/v1/yaml/apply",
+		`{"yaml":"apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: staging-ok-hpa\n  namespace: staging\nspec:\n  scaleTargetRef:\n    apiVersion: apps/v1\n    kind: Deployment\n    name: ml-recommender\n  minReplicas: 1\n  maxReplicas: 5"}`, aliceCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected alice to apply HPA in staging, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if rec := reqWithCookie(http.MethodDelete, "/api/v1/resources?kind=HorizontalPodAutoscaler&namespace=staging&name=staging-ok-hpa", "", aliceCookie); rec.Code != http.StatusOK {
+		t.Fatalf("expected alice to delete HPA in staging, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
 	// Developer CAN apply YAML and inspect resources inside permitted "staging"
@@ -271,6 +305,9 @@ func TestNamespaceAndRoleRBAC(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected bob to read production snapshot, got %d", rec.Code)
 	}
+	if rec := reqWithCookie(http.MethodGet, "/api/v1/hpas?namespace=production", "", bobCookie); rec.Code != http.StatusOK {
+		t.Fatalf("expected bob to read production HPAs, got %d", rec.Code)
+	}
 	for _, tc := range []struct {
 		method string
 		path   string
@@ -279,7 +316,9 @@ func TestNamespaceAndRoleRBAC(t *testing.T) {
 		{http.MethodPost, "/api/v1/workloads/scale", `{"kind":"Deployment","namespace":"production","name":"edge-gateway","replicas":2}`},
 		{http.MethodPost, "/api/v1/workloads/restart", `{"kind":"Deployment","namespace":"production","name":"edge-gateway"}`},
 		{http.MethodDelete, "/api/v1/resources?kind=Deployment&namespace=production&name=edge-gateway", ""},
+		{http.MethodDelete, "/api/v1/resources?kind=HorizontalPodAutoscaler&namespace=production&name=checkout-api-hpa", ""},
 		{http.MethodPost, "/api/v1/yaml/apply", `{"yaml":"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: ro\n  namespace: production\ndata:\n  k: v"}`},
+		{http.MethodPost, "/api/v1/yaml/apply", `{"yaml":"apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: ro-hpa\n  namespace: production\nspec:\n  maxReplicas: 4\n  scaleTargetRef:\n    kind: Deployment\n    name: edge-gateway"}`},
 		{http.MethodGet, "/api/v1/pods/production/edge-gateway/exec", ""},
 	} {
 		r := reqWithCookie(tc.method, tc.path, tc.body, bobCookie)

@@ -80,6 +80,7 @@ type ClusterOverview struct {
 	Services         int            `json:"services"`
 	Ingresses        int            `json:"ingresses"`
 	PVCs             int            `json:"pvcs"`
+	HPAs             int            `json:"hpas"`
 	Pods             PodPhaseCounts `json:"pods"`
 	Usage            ResourceUsage  `json:"usage"`
 	MetricsAvailable bool           `json:"metricsAvailable"`
@@ -253,6 +254,40 @@ type PVCSummary struct {
 	CreatedAt    time.Time         `json:"createdAt"`
 }
 
+// HPAMetricSummary captures one autoscaling target versus its current metric reading.
+type HPAMetricSummary struct {
+	Type    string `json:"type"`
+	Name    string `json:"name"`
+	Target  string `json:"target"`
+	Current string `json:"current,omitempty"`
+}
+
+// HPACondition captures a Kubernetes HorizontalPodAutoscaler status condition.
+type HPACondition struct {
+	Type    string `json:"type"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// HPASummary describes a Kubernetes HorizontalPodAutoscaler (autoscaling/v2).
+type HPASummary struct {
+	Name            string             `json:"name"`
+	Namespace       string             `json:"namespace"`
+	TargetKind      string             `json:"targetKind"`
+	TargetName      string             `json:"targetName"`
+	MinReplicas     int32              `json:"minReplicas"`
+	MaxReplicas     int32              `json:"maxReplicas"`
+	CurrentReplicas int32              `json:"currentReplicas"`
+	DesiredReplicas int32              `json:"desiredReplicas"`
+	Status          string             `json:"status"`
+	Metrics         []HPAMetricSummary `json:"metrics"`
+	Conditions      []HPACondition     `json:"conditions,omitempty"`
+	Labels          map[string]string  `json:"labels,omitempty"`
+	LastScaleTime   *time.Time         `json:"lastScaleTime,omitempty"`
+	CreatedAt       time.Time          `json:"createdAt"`
+}
+
 // EventSummary describes a cluster Event.
 type EventSummary struct {
 	ID             string    `json:"id"`
@@ -386,6 +421,7 @@ type ClusterDriver interface {
 	ListConfigMaps(ctx context.Context, namespace string) ([]ConfigMapSummary, error)
 	ListSecrets(ctx context.Context, namespace string) ([]SecretSummary, error)
 	ListPVCs(ctx context.Context, namespace string) ([]PVCSummary, error)
+	ListHPAs(ctx context.Context, namespace string) ([]HPASummary, error)
 	ListEvents(ctx context.Context, namespace string) ([]EventSummary, error)
 	GetYAML(ctx context.Context, kind, namespace, name string) (string, error)
 	ApplyYAML(ctx context.Context, rawYAML string) (*ApplyResult, error)

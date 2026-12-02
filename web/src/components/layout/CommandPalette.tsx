@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Box, Layers, Network, Search, Server, Sparkles } from 'lucide-react'
-import type { InspectedResource, NavSection, PodSummary, ServiceSummary, WorkloadSummary } from '../../types/k8s'
+import { ArrowRight, Box, Gauge, Layers, Network, Search, Server, Sparkles } from 'lucide-react'
+import type { HPASummary, InspectedResource, NavSection, PodSummary, ServiceSummary, WorkloadSummary } from '../../types/k8s'
 
 interface CommandPaletteProps {
   open: boolean
   onClose: () => void
   pods: PodSummary[]
   workloads: WorkloadSummary[]
+  hpas?: HPASummary[]
   services: ServiceSummary[]
   isAdmin?: boolean
   canWrite?: boolean
   onNavigate: (s: NavSection) => void
+  onOpenHPAs?: () => void
   onInspect: (res: InspectedResource) => void
 }
 
@@ -19,10 +21,12 @@ export function CommandPalette({
   onClose,
   pods,
   workloads,
+  hpas = [],
   services,
   isAdmin = true,
   canWrite = true,
   onNavigate,
+  onOpenHPAs,
   onInspect,
 }: CommandPaletteProps) {
   const [q, setQ] = useState('')
@@ -37,6 +41,7 @@ export function CommandPalette({
       ...(isAdmin ? [{ id: 'overview', label: 'Command Center (Overview)', type: 'View', action: () => onNavigate('overview') }] : []),
       { id: 'topology', label: 'Interactive Topology Mesh', type: 'View', action: () => onNavigate('topology') },
       { id: 'workloads', label: 'Workloads Explorer', type: 'View', action: () => onNavigate('workloads') },
+      { id: 'hpas', label: 'HorizontalPodAutoscalers (HPA)', type: 'View', action: () => (onOpenHPAs ? onOpenHPAs() : onNavigate('workloads')) },
       { id: 'pods', label: canWrite ? 'Pods, Logs & Web Terminals' : 'Pods & Logs', type: 'View', action: () => onNavigate('pods') },
       { id: 'networking', label: 'Services & Ingress Routes', type: 'View', action: () => onNavigate('networking') },
       { id: 'storage', label: 'Storage, ConfigMaps & Secrets', type: 'View', action: () => onNavigate('storage') },
@@ -54,6 +59,13 @@ export function CommandPalette({
         sub: `${w.kind} • ${w.namespace} (${w.readyReplicas}/${w.desiredReplicas})`,
         type: w.kind,
         action: () => onInspect({ kind: w.kind, namespace: w.namespace, name: w.name, raw: w }),
+      })),
+      ...hpas.map((h) => ({
+        id: `HPA/${h.namespace}/${h.name}`,
+        label: h.name,
+        sub: `HPA • ${h.namespace} → ${h.targetKind}/${h.targetName} (${h.minReplicas}-${h.maxReplicas})`,
+        type: 'HorizontalPodAutoscaler',
+        action: () => onInspect({ kind: 'HorizontalPodAutoscaler', namespace: h.namespace, name: h.name, raw: h }),
       })),
       ...pods.map((p) => ({
         id: `Pod/${p.namespace}/${p.name}`,
@@ -76,12 +88,13 @@ export function CommandPalette({
     return all
       .filter((it) => it.label.toLowerCase().includes(query) || it.sub.toLowerCase().includes(query) || it.type.toLowerCase().includes(query))
       .slice(0, 16)
-  }, [q, pods, workloads, services, onNavigate, onInspect])
+  }, [q, pods, workloads, hpas, services, isAdmin, canWrite, onNavigate, onOpenHPAs, onInspect])
 
   if (!open) return null
 
   const iconFor = (type: string) => {
     if (type === 'Pod') return <Box className="w-4 h-4 text-cyan-400" />
+    if (type === 'HorizontalPodAutoscaler') return <Gauge className="w-4 h-4 text-pink-400" />
     if (type === 'Service') return <Network className="w-4 h-4 text-emerald-400" />
     if (type === 'View') return <Sparkles className="w-4 h-4 text-violet-400" />
     if (type === 'Node') return <Server className="w-4 h-4 text-teal-400" />

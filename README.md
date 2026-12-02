@@ -4,7 +4,7 @@
 
 Zetnix compiles the entire React frontend and Go control-plane backend into a **single binary** (`//go:embed`) or minimal container image (~25 MB compressed), consuming ~15–30 MB RAM at runtime. It is designed to run cleanly on single-node VPS clusters (`k3s`, `k3d`, `kubeadm`, `microk8s`) as well as multi-node production environments.
 
-[![Release](https://img.shields.io/badge/version-v1.5.0-06b6d4?style=flat-square)](#)
+[![Release](https://img.shields.io/badge/version-v1.6.0-06b6d4?style=flat-square)](#)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go&logoColor=white)](#)
 [![React](https://img.shields.io/badge/React-18%20%2B%20TypeScript-61DAFB?style=flat-square&logo=react&logoColor=black)](#)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square)](LICENSE)
@@ -17,7 +17,8 @@ Zetnix compiles the entire React frontend and Go control-plane backend into a **
 - **OpenShift-Style Project Scoping**: Cleanly separates **Your Projects** from **System Namespaces** (`kube-system`, `kube-public`, `kube-node-lease`), includes a one-click **`Hide kube-*`** filter toggle, inline project/namespace creation, and smart default namespace targeting across YAML templates.
 - **Interactive Topology Mesh**: Pan, zoom, drag, and auto fit-to-screen across application topology graphs grouping Ingresses → Services → Workloads (Deployments, StatefulSets, DaemonSets, Jobs, CronJobs) & standalone Pods → PVCs with layer filters, live replica rings, and Pod status dots.
 - **Command Center & Incident Diagnostics**: Radial health index gauge, live CPU & Memory telemetry sparklines, Pod phase distribution bar, actionable diagnostic alert banner jumping straight to failing Pod logs (`CrashLoopBackOff`, `ImagePullBackOff`, `Failed`), and quick-filter tables (**Issues Only**).
-- **Rich Resource Inspector Drawer**: Dedicated detail panels for Pods (containers, node jump link, parent workload link), Workloads (scale `+/-`, rollout restart, managed Pods), Nodes (host/runtime info, conditions, scheduled Pods), Services (port mappings, selectors, endpoints), Ingresses (TLS & routing rules), ConfigMaps (copyable values), Secrets (masked metadata), and PVCs.
+- **Rich Resource Inspector Drawer**: Dedicated detail panels for Pods (containers, node jump link, parent workload link), Workloads (scale `+/-`, rollout restart, linked HPA policy, managed Pods), HorizontalPodAutoscalers (`autoscaling/v2` metrics, min/max bounds, conditions), Nodes (host/runtime info, conditions, scheduled Pods), Services (port mappings, selectors, endpoints), Ingresses (TLS & routing rules), ConfigMaps (copyable values), Secrets (masked metadata), and PVCs.
+- **HorizontalPodAutoscaler (`autoscaling/v2`) View & Builder**: Inspect live CPU/Memory utilization targets vs current readings, `min`–`max` replica ranges, scaling status, and controller conditions, or attach a new HPA to any `Deployment` or `StatefulSet` directly from the UI without hand-writing YAML.
 - **Real-Time Sync & Single-Shot Snapshot**: Consolidated `/api/v1/snapshot` payload paired with Kubernetes Watch over Server-Sent Events (`/api/v1/watch`) so Pod and Deployment transitions update automatically without manual refresh.
 - **Live Log Streaming (`SSE`)**: Stream container logs in real time with container selector, tail length (`100` / `250` / `1000`), grep search, line wrapping, pause/follow, and `.log` export.
 - **Interactive Web Terminal (`xterm.js` + WebSocket PTY)**: Attach an interactive `/bin/sh` or `/bin/bash` session directly into any running container via `k8s.io/client-go` SPDY `remotecommand` with dynamic PTY resize and proxy keepalive pings.
@@ -87,8 +88,8 @@ Unless `--demo` or `--kubeconfig` is specified explicitly, Zetnix automatically 
 ### 2. Run with Docker
 
 ```bash
-docker build -t zetnix:1.5.0 .
-docker run --rm -p 1504:1504 zetnix:1.5.0 --demo
+docker build -t zetnix:1.6.0 .
+docker run --rm -p 1504:1504 zetnix:1.6.0 --demo
 ```
 
 To mount your local kubeconfig into the container:
@@ -97,7 +98,7 @@ To mount your local kubeconfig into the container:
 docker run --rm -p 1504:1504 \
   -v ~/.kube/config:/home/zetnix/.kube/config:ro \
   -e KUBECONFIG=/home/zetnix/.kube/config \
-  zetnix:1.5.0
+  zetnix:1.6.0
 ```
 
 ---
@@ -238,9 +239,9 @@ sudo systemctl restart zetnix
 
 1. Build the image (and import it if using `k3d`):
    ```bash
-   docker build -t zetnix:1.5.0 .
+   docker build -t zetnix:1.6.0 .
    # For k3d:
-   k3d image import zetnix:1.5.0 -c <your-cluster-name>
+   k3d image import zetnix:1.6.0 -c <your-cluster-name>
    ```
 2. Update the `password` inside `zetnix-auth` in [`deploy/k8s/zetnix.yaml`](deploy/k8s/zetnix.yaml), and optionally uncomment the `Ingress` block at the bottom of the manifest.
 3. Apply to your cluster:

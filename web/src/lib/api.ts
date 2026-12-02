@@ -6,6 +6,7 @@ import type {
   ClusterStatus,
   ConfigMapSummary,
   EventSummary,
+  HPASummary,
   IngressSummary,
   NamespaceSummary,
   NodeSummary,
@@ -133,6 +134,7 @@ export const api = {
   configMaps: (ns: string) => req<ConfigMapSummary[]>(`/api/v1/configmaps?namespace=${nsQuery(ns)}`),
   secrets: (ns: string) => req<SecretSummary[]>(`/api/v1/secrets?namespace=${nsQuery(ns)}`),
   pvcs: (ns: string) => req<PVCSummary[]>(`/api/v1/pvcs?namespace=${nsQuery(ns)}`),
+  hpas: (ns: string) => req<HPASummary[]>(`/api/v1/hpas?namespace=${nsQuery(ns)}`),
   events: (ns: string) => req<EventSummary[]>(`/api/v1/events?namespace=${nsQuery(ns)}`),
 
   getYaml: (kind: string, namespace: string, name: string) =>

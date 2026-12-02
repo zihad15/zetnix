@@ -32,6 +32,7 @@ type Driver struct {
 	configMaps  []driver.ConfigMapSummary
 	secrets     []driver.SecretSummary
 	pvcs        []driver.PVCSummary
+	hpas        []driver.HPASummary
 	events      []driver.EventSummary
 	yamls       map[string]string
 	subscribers map[int]chan driver.WatchEvent
@@ -82,6 +83,17 @@ func (d *Driver) telemetryTicker() {
 			d.nodes[i].CPUUsedMilli = cpuSum + 240
 			d.nodes[i].MemUsedMiB = memSum + 820
 			d.nodes[i].PodsAllocated = count
+		}
+		for i := range d.hpas {
+			if d.hpas[i].Status == "Degraded" || d.hpas[i].Status == "Inactive" {
+				continue
+			}
+			for m := range d.hpas[i].Metrics {
+				if d.hpas[i].Metrics[m].Type == "Resource" && d.hpas[i].Metrics[m].Name == "cpu" {
+					pct := 38 + d.rng.Intn(30)
+					d.hpas[i].Metrics[m].Current = fmt.Sprintf("%d%%", pct)
+				}
+			}
 		}
 		d.mu.Unlock()
 	}
@@ -229,6 +241,11 @@ func (d *Driver) Overview(_ context.Context, namespace string) (*driver.ClusterO
 	for _, pvc := range d.pvcs {
 		if matchNS(namespace, pvc.Namespace) {
 			ov.PVCs++
+		}
+	}
+	for _, hpa := range d.hpas {
+		if matchNS(namespace, hpa.Namespace) {
+			ov.HPAs++
 		}
 	}
 
@@ -432,6 +449,26 @@ func (d *Driver) ListPVCs(_ context.Context, namespace string) ([]driver.PVCSumm
 	return out, nil
 }
 
+func (d *Driver) ListHPAs(_ context.Context, namespace string) ([]driver.HPASummary, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	var out []driver.HPASummary
+	for _, h := range d.hpas {
+		if matchNS(namespace, h.Namespace) {
+			ch := h
+			ch.Metrics = slices.Clone(h.Metrics)
+			ch.Conditions = slices.Clone(h.Conditions)
+			ch.Labels = maps.Clone(h.Labels)
+			if h.LastScaleTime != nil {
+				t := *h.LastScaleTime
+				ch.LastScaleTime = &t
+			}
+			out = append(out, ch)
+		}
+	}
+	return out, nil
+}
+
 func (d *Driver) ListEvents(_ context.Context, namespace string) ([]driver.EventSummary, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
@@ -628,6 +665,22 @@ func (d *Driver) upsertFromManifest(kind, ns, name string, obj map[string]interf
 		} else {
 			d.configMaps = append(d.configMaps, cm)
 		}
+	case "horizontalpodautoscaler", "hpa":
+		hpa := buildDemoHPAFromManifest(ns, name, labels, obj, d.workloads, now)
+		idx := -1
+		for i, existing := range d.hpas {
+			if existing.Namespace == ns && existing.Name == name {
+				idx = i
+				break
+			}
+		}
+		if idx >= 0 {
+			action = "updated"
+			hpa.CreatedAt = d.hpas[idx].CreatedAt
+			d.hpas[idx] = hpa
+		} else {
+			d.hpas = append(d.hpas, hpa)
+		}
 	}
 
 	d.addEvent(ns, "Normal", "AppliedManifest", fmt.Sprintf("%s %s/%s %s", kind, ns, name, action), kind, name)
@@ -760,6 +813,14 @@ func (d *Driver) DeleteResource(_ context.Context, kind, namespace, name string)
 				break
 			}
 		}
+	case "horizontalpodautoscaler", "horizontalpodautoscalers", "hpa", "hpas":
+		for i, h := range d.hpas {
+			if h.Namespace == namespace && h.Name == name {
+				d.hpas = append(d.hpas[:i], d.hpas[i+1:]...)
+				deleted = true
+				break
+			}
+		}
 	}
 
 	if !deleted {
@@ -790,6 +851,16 @@ func (d *Driver) ScaleWorkload(_ context.Context, kind, namespace, name string, 
 				d.workloads[i].Status = "Ready"
 			}
 			d.syncWorkloadPods(d.workloads[i])
+			for h := range d.hpas {
+				if d.hpas[h].Namespace == namespace &&
+					strings.EqualFold(d.hpas[h].TargetKind, kind) &&
+					d.hpas[h].TargetName == name {
+					d.hpas[h].CurrentReplicas = replicas
+					d.hpas[h].DesiredReplicas = replicas
+					now := time.Now().UTC()
+					d.hpas[h].LastScaleTime = &now
+				}
+			}
 			d.addEvent(namespace, "Normal", "ScalingReplicaSet", fmt.Sprintf("Scaled %s/%s to %d replicas", kind, name, replicas), kind, name)
 			d.emit(driver.WatchEvent{
 				EventType: "MODIFIED",
@@ -1069,6 +1140,36 @@ spec:
 			}
 		}
 	}
+	if k == "horizontalpodautoscaler" || k == "hpa" {
+		for _, h := range d.hpas {
+			if h.Namespace == namespace && h.Name == name {
+				var metricsYAML strings.Builder
+				for _, m := range h.Metrics {
+					if m.Type == "Resource" && strings.HasSuffix(m.Target, "%") {
+						val := strings.TrimSuffix(m.Target, "%")
+						fmt.Fprintf(&metricsYAML, "    - type: Resource\n      resource:\n        name: %s\n        target:\n          type: Utilization\n          averageUtilization: %s\n", m.Name, val)
+					}
+				}
+				if metricsYAML.Len() == 0 {
+					metricsYAML.WriteString("    - type: Resource\n      resource:\n        name: cpu\n        target:\n          type: Utilization\n          averageUtilization: 70\n")
+				}
+				return fmt.Sprintf(`apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: %s
+  namespace: %s
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: %s
+    name: %s
+  minReplicas: %d
+  maxReplicas: %d
+  metrics:
+%s`, h.Name, h.Namespace, h.TargetKind, h.TargetName, h.MinReplicas, h.MaxReplicas, metricsYAML.String()), nil
+			}
+		}
+	}
 	return fmt.Sprintf(`apiVersion: v1
 kind: %s
 metadata:
@@ -1311,6 +1412,75 @@ func (d *Driver) seed() {
 		{Name: "prometheus-tsdb-vol", Namespace: "observability", Status: "Bound", VolumeName: "pvc-2a08f7c4", Capacity: "40Gi", AccessModes: []string{"ReadWriteOnce"}, StorageClass: "local-path", Labels: map[string]string{"app.kubernetes.io/part-of": "observability-mesh"}, CreatedAt: ago(14 * 24 * time.Hour)},
 	}
 
+	checkoutScale := ago(35 * time.Minute)
+	edgeScale := ago(3 * time.Hour)
+	d.hpas = []driver.HPASummary{
+		{
+			Name:            "checkout-api-hpa",
+			Namespace:       "production",
+			TargetKind:      "Deployment",
+			TargetName:      "checkout-api",
+			MinReplicas:     2,
+			MaxReplicas:     8,
+			CurrentReplicas: 3,
+			DesiredReplicas: 3,
+			Status:          "Active",
+			Metrics: []driver.HPAMetricSummary{
+				{Type: "Resource", Name: "cpu", Target: "70%", Current: "58%"},
+				{Type: "Resource", Name: "memory", Target: "80%", Current: "62%"},
+			},
+			Conditions: []driver.HPACondition{
+				{Type: "AbleToScale", Status: "True", Reason: "ReadyForNewScale", Message: "recommended size matches current size"},
+				{Type: "ScalingActive", Status: "True", Reason: "ValidMetricFound", Message: "the HPA was able to successfully calculate a replica count from cpu resource utilization"},
+				{Type: "ScalingLimited", Status: "False", Reason: "DesiredWithinRange", Message: "the desired count is within the acceptable range"},
+			},
+			Labels:        map[string]string{"app.kubernetes.io/part-of": "commerce-core"},
+			LastScaleTime: &checkoutScale,
+			CreatedAt:     ago(8 * 24 * time.Hour),
+		},
+		{
+			Name:            "edge-gateway-hpa",
+			Namespace:       "production",
+			TargetKind:      "Deployment",
+			TargetName:      "edge-gateway",
+			MinReplicas:     2,
+			MaxReplicas:     6,
+			CurrentReplicas: 2,
+			DesiredReplicas: 2,
+			Status:          "Active",
+			Metrics: []driver.HPAMetricSummary{
+				{Type: "Resource", Name: "cpu", Target: "75%", Current: "41%"},
+			},
+			Conditions: []driver.HPACondition{
+				{Type: "AbleToScale", Status: "True", Reason: "ReadyForNewScale", Message: "recommended size matches current size"},
+				{Type: "ScalingActive", Status: "True", Reason: "ValidMetricFound", Message: "the HPA controller successfully evaluated resource utilization"},
+			},
+			Labels:        map[string]string{"app.kubernetes.io/part-of": "commerce-core"},
+			LastScaleTime: &edgeScale,
+			CreatedAt:     ago(10 * 24 * time.Hour),
+		},
+		{
+			Name:            "ml-recommender-hpa",
+			Namespace:       "staging",
+			TargetKind:      "Deployment",
+			TargetName:      "ml-recommender",
+			MinReplicas:     1,
+			MaxReplicas:     4,
+			CurrentReplicas: 2,
+			DesiredReplicas: 2,
+			Status:          "Degraded",
+			Metrics: []driver.HPAMetricSummary{
+				{Type: "Resource", Name: "cpu", Target: "65%", Current: "—"},
+			},
+			Conditions: []driver.HPACondition{
+				{Type: "AbleToScale", Status: "True", Reason: "ReadyForNewScale"},
+				{Type: "ScalingActive", Status: "False", Reason: "FailedGetResourceMetric", Message: "missing request or unready container metrics on CrashLoopBackOff pod"},
+			},
+			Labels:    map[string]string{"app.kubernetes.io/part-of": "ai-lab"},
+			CreatedAt: ago(2 * 24 * time.Hour),
+		},
+	}
+
 	d.events = []driver.EventSummary{
 		{ID: "ev-1", Namespace: "staging", Type: "Warning", Reason: "BackOff", Message: "Back-off restarting failed container ml-recommender in pod ml-recommender-5c4b-r2t8v", InvolvedKind: "Pod", InvolvedName: "ml-recommender-5c4b-r2t8v", Count: 6, FirstTimestamp: ago(45 * time.Minute), LastTimestamp: ago(2 * time.Minute)},
 		{ID: "ev-2", Namespace: "staging", Type: "Warning", Reason: "OOMKilling", Message: "Memory cgroup out of memory: Killed process 1 (python3) total-vm:524288kB", InvolvedKind: "Pod", InvolvedName: "ml-recommender-5c4b-r2t8v", Count: 3, FirstTimestamp: ago(2 * time.Hour), LastTimestamp: ago(4 * time.Minute)},
@@ -1417,6 +1587,123 @@ func extractContainerImages(obj map[string]interface{}) []string {
 		}
 	}
 	return imgs
+}
+
+func asInt32(v interface{}, fallback int32) int32 {
+	switch n := v.(type) {
+	case float64:
+		return int32(n)
+	case int:
+		return int32(n)
+	case int64:
+		return int32(n)
+	case int32:
+		return n
+	default:
+		return fallback
+	}
+}
+
+func buildDemoHPAFromManifest(
+	ns, name string,
+	labels map[string]string,
+	obj map[string]interface{},
+	workloads []driver.WorkloadSummary,
+	now time.Time,
+) driver.HPASummary {
+	targetKind := "Deployment"
+	targetName := name
+	minReplicas := int32(1)
+	maxReplicas := int32(5)
+	var metrics []driver.HPAMetricSummary
+
+	if spec, ok := obj["spec"].(map[string]interface{}); ok {
+		if ref, ok := spec["scaleTargetRef"].(map[string]interface{}); ok {
+			if k, ok := ref["kind"].(string); ok && k != "" {
+				targetKind = k
+			}
+			if n, ok := ref["name"].(string); ok && n != "" {
+				targetName = n
+			}
+		}
+		if v, exists := spec["minReplicas"]; exists {
+			minReplicas = max(0, asInt32(v, 1))
+		}
+		if v, exists := spec["maxReplicas"]; exists {
+			maxReplicas = max(1, asInt32(v, 5))
+		}
+		if rawMetrics, ok := spec["metrics"].([]interface{}); ok {
+			for _, rm := range rawMetrics {
+				mm, ok := rm.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				mType, _ := mm["type"].(string)
+				if mType == "" {
+					mType = "Resource"
+				}
+				if resMap, ok := mm["resource"].(map[string]interface{}); ok {
+					mName, _ := resMap["name"].(string)
+					tStr := "70%"
+					if tgt, ok := resMap["target"].(map[string]interface{}); ok {
+						if util, exists := tgt["averageUtilization"]; exists {
+							tStr = fmt.Sprintf("%d%%", asInt32(util, 70))
+						} else if avg, ok := tgt["averageValue"].(string); ok && avg != "" {
+							tStr = avg + " avg"
+						}
+					}
+					metrics = append(metrics, driver.HPAMetricSummary{
+						Type:    mType,
+						Name:    mName,
+						Target:  tStr,
+						Current: "45%",
+					})
+				}
+			}
+		}
+		// Handle autoscaling/v1 style targetCPUUtilizationPercentage too
+		if len(metrics) == 0 {
+			if cpuPct, exists := spec["targetCPUUtilizationPercentage"]; exists {
+				metrics = append(metrics, driver.HPAMetricSummary{
+					Type:    "Resource",
+					Name:    "cpu",
+					Target:  fmt.Sprintf("%d%%", asInt32(cpuPct, 75)),
+					Current: "42%",
+				})
+			}
+		}
+	}
+
+	if len(metrics) == 0 {
+		metrics = []driver.HPAMetricSummary{{Type: "Resource", Name: "cpu", Target: "70%", Current: "45%"}}
+	}
+
+	cur := minReplicas
+	for _, w := range workloads {
+		if w.Namespace == ns && strings.EqualFold(w.Kind, targetKind) && w.Name == targetName {
+			cur = w.ReadyReplicas
+			break
+		}
+	}
+
+	return driver.HPASummary{
+		Name:            name,
+		Namespace:       ns,
+		TargetKind:      targetKind,
+		TargetName:      targetName,
+		MinReplicas:     minReplicas,
+		MaxReplicas:     maxReplicas,
+		CurrentReplicas: cur,
+		DesiredReplicas: cur,
+		Status:          "Active",
+		Metrics:         metrics,
+		Conditions: []driver.HPACondition{
+			{Type: "AbleToScale", Status: "True", Reason: "ReadyForNewScale"},
+			{Type: "ScalingActive", Status: "True", Reason: "ValidMetricFound"},
+		},
+		Labels:    labels,
+		CreatedAt: now,
+	}
 }
 
 // Keep unused imports avoided cleanly

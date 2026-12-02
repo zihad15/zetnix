@@ -13,6 +13,7 @@ import (
 	"github.com/zetnix/zetnix/internal/driver"
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -68,6 +69,10 @@ func (d *Driver) Overview(ctx context.Context, namespace string) (*driver.Cluste
 	if err != nil {
 		return nil, err
 	}
+	hpas, err := d.ListHPAs(ctx, namespace)
+	if err != nil {
+		hpas = []driver.HPASummary{}
+	}
 	events, err := d.ListEvents(ctx, namespace)
 	if err != nil {
 		events = []driver.EventSummary{}
@@ -80,6 +85,7 @@ func (d *Driver) Overview(ctx context.Context, namespace string) (*driver.Cluste
 		Services:        len(services),
 		Ingresses:       len(ingresses),
 		PVCs:            len(pvcs),
+		HPAs:            len(hpas),
 		UpdatedAt:       time.Now().UTC(),
 	}
 
@@ -814,6 +820,231 @@ func (d *Driver) ListPVCs(ctx context.Context, namespace string) ([]driver.PVCSu
 	return out, nil
 }
 
+// ListHPAs lists HorizontalPodAutoscalers via autoscaling/v2 (with v1 fallback on older clusters).
+func (d *Driver) ListHPAs(ctx context.Context, namespace string) ([]driver.HPASummary, error) {
+	ns := nsParam(namespace)
+	list, err := d.clientset.AutoscalingV2().HorizontalPodAutoscalers(ns).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		if errors.IsNotFound(err) {
+			return d.listHPAsV1Fallback(ctx, ns)
+		}
+		return nil, err
+	}
+
+	out := make([]driver.HPASummary, 0, len(list.Items))
+	for _, hpa := range list.Items {
+		minReplicas := int32(1)
+		if hpa.Spec.MinReplicas != nil {
+			minReplicas = *hpa.Spec.MinReplicas
+		}
+		conds := make([]driver.HPACondition, 0, len(hpa.Status.Conditions))
+		for _, c := range hpa.Status.Conditions {
+			conds = append(conds, driver.HPACondition{
+				Type:    string(c.Type),
+				Status:  string(c.Status),
+				Reason:  c.Reason,
+				Message: c.Message,
+			})
+		}
+		var lastScale *time.Time
+		if hpa.Status.LastScaleTime != nil {
+			t := hpa.Status.LastScaleTime.Time
+			lastScale = &t
+		}
+		out = append(out, driver.HPASummary{
+			Name:            hpa.Name,
+			Namespace:       hpa.Namespace,
+			TargetKind:      hpa.Spec.ScaleTargetRef.Kind,
+			TargetName:      hpa.Spec.ScaleTargetRef.Name,
+			MinReplicas:     minReplicas,
+			MaxReplicas:     hpa.Spec.MaxReplicas,
+			CurrentReplicas: hpa.Status.CurrentReplicas,
+			DesiredReplicas: hpa.Status.DesiredReplicas,
+			Status:          deriveHPAStatus(minReplicas, hpa.Spec.MaxReplicas, hpa.Status.CurrentReplicas, hpa.Status.DesiredReplicas, conds),
+			Metrics:         extractHPAMetrics(hpa.Spec.Metrics, hpa.Status.CurrentMetrics),
+			Conditions:      conds,
+			Labels:          hpa.Labels,
+			LastScaleTime:   lastScale,
+			CreatedAt:       hpa.CreationTimestamp.Time,
+		})
+	}
+	return out, nil
+}
+
+func (d *Driver) listHPAsV1Fallback(ctx context.Context, ns string) ([]driver.HPASummary, error) {
+	list, err := d.clientset.AutoscalingV1().HorizontalPodAutoscalers(ns).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]driver.HPASummary, 0, len(list.Items))
+	for _, hpa := range list.Items {
+		minReplicas := int32(1)
+		if hpa.Spec.MinReplicas != nil {
+			minReplicas = *hpa.Spec.MinReplicas
+		}
+		metrics := []driver.HPAMetricSummary{}
+		if hpa.Spec.TargetCPUUtilizationPercentage != nil {
+			cur := "—"
+			if hpa.Status.CurrentCPUUtilizationPercentage != nil {
+				cur = fmt.Sprintf("%d%%", *hpa.Status.CurrentCPUUtilizationPercentage)
+			}
+			metrics = append(metrics, driver.HPAMetricSummary{
+				Type:    "Resource",
+				Name:    "cpu",
+				Target:  fmt.Sprintf("%d%%", *hpa.Spec.TargetCPUUtilizationPercentage),
+				Current: cur,
+			})
+		}
+		var lastScale *time.Time
+		if hpa.Status.LastScaleTime != nil {
+			t := hpa.Status.LastScaleTime.Time
+			lastScale = &t
+		}
+		out = append(out, driver.HPASummary{
+			Name:            hpa.Name,
+			Namespace:       hpa.Namespace,
+			TargetKind:      hpa.Spec.ScaleTargetRef.Kind,
+			TargetName:      hpa.Spec.ScaleTargetRef.Name,
+			MinReplicas:     minReplicas,
+			MaxReplicas:     hpa.Spec.MaxReplicas,
+			CurrentReplicas: hpa.Status.CurrentReplicas,
+			DesiredReplicas: hpa.Status.DesiredReplicas,
+			Status:          deriveHPAStatus(minReplicas, hpa.Spec.MaxReplicas, hpa.Status.CurrentReplicas, hpa.Status.DesiredReplicas, nil),
+			Metrics:         metrics,
+			Labels:          hpa.Labels,
+			LastScaleTime:   lastScale,
+			CreatedAt:       hpa.CreationTimestamp.Time,
+		})
+	}
+	return out, nil
+}
+
+func formatMetricTarget(t autoscalingv2.MetricTarget) string {
+	switch {
+	case t.AverageUtilization != nil:
+		return fmt.Sprintf("%d%%", *t.AverageUtilization)
+	case t.AverageValue != nil:
+		return t.AverageValue.String() + " avg"
+	case t.Value != nil:
+		return t.Value.String()
+	default:
+		return "—"
+	}
+}
+
+func formatMetricCurrent(c autoscalingv2.MetricValueStatus) string {
+	switch {
+	case c.AverageUtilization != nil:
+		return fmt.Sprintf("%d%%", *c.AverageUtilization)
+	case c.AverageValue != nil:
+		return c.AverageValue.String()
+	case c.Value != nil:
+		return c.Value.String()
+	default:
+		return "—"
+	}
+}
+
+func extractHPAMetrics(specs []autoscalingv2.MetricSpec, currents []autoscalingv2.MetricStatus) []driver.HPAMetricSummary {
+	currentByKey := make(map[string]string, len(currents))
+	for _, c := range currents {
+		switch c.Type {
+		case autoscalingv2.ResourceMetricSourceType:
+			if c.Resource != nil {
+				currentByKey["Resource:"+string(c.Resource.Name)] = formatMetricCurrent(c.Resource.Current)
+			}
+		case autoscalingv2.ContainerResourceMetricSourceType:
+			if c.ContainerResource != nil {
+				key := "ContainerResource:" + c.ContainerResource.Container + "/" + string(c.ContainerResource.Name)
+				currentByKey[key] = formatMetricCurrent(c.ContainerResource.Current)
+			}
+		case autoscalingv2.PodsMetricSourceType:
+			if c.Pods != nil {
+				currentByKey["Pods:"+c.Pods.Metric.Name] = formatMetricCurrent(c.Pods.Current)
+			}
+		case autoscalingv2.ObjectMetricSourceType:
+			if c.Object != nil {
+				currentByKey["Object:"+c.Object.Metric.Name] = formatMetricCurrent(c.Object.Current)
+			}
+		case autoscalingv2.ExternalMetricSourceType:
+			if c.External != nil {
+				currentByKey["External:"+c.External.Metric.Name] = formatMetricCurrent(c.External.Current)
+			}
+		}
+	}
+
+	out := make([]driver.HPAMetricSummary, 0, len(specs))
+	for _, s := range specs {
+		var name, target, key string
+		switch s.Type {
+		case autoscalingv2.ResourceMetricSourceType:
+			if s.Resource != nil {
+				name = string(s.Resource.Name)
+				key = "Resource:" + name
+				target = formatMetricTarget(s.Resource.Target)
+			}
+		case autoscalingv2.ContainerResourceMetricSourceType:
+			if s.ContainerResource != nil {
+				name = s.ContainerResource.Container + "/" + string(s.ContainerResource.Name)
+				key = "ContainerResource:" + name
+				target = formatMetricTarget(s.ContainerResource.Target)
+			}
+		case autoscalingv2.PodsMetricSourceType:
+			if s.Pods != nil {
+				name = s.Pods.Metric.Name
+				key = "Pods:" + name
+				target = formatMetricTarget(s.Pods.Target)
+			}
+		case autoscalingv2.ObjectMetricSourceType:
+			if s.Object != nil {
+				name = s.Object.Metric.Name
+				key = "Object:" + name
+				target = formatMetricTarget(s.Object.Target)
+			}
+		case autoscalingv2.ExternalMetricSourceType:
+			if s.External != nil {
+				name = s.External.Metric.Name
+				key = "External:" + name
+				target = formatMetricTarget(s.External.Target)
+			}
+		}
+		cur := currentByKey[key]
+		if cur == "" {
+			cur = "—"
+		}
+		out = append(out, driver.HPAMetricSummary{
+			Type:    string(s.Type),
+			Name:    name,
+			Target:  target,
+			Current: cur,
+		})
+	}
+	return out
+}
+
+func deriveHPAStatus(minReplicas, maxReplicas, currentReplicas, desiredReplicas int32, conds []driver.HPACondition) string {
+	for _, c := range conds {
+		if (c.Type == "AbleToScale" || c.Type == "ScalingActive") && c.Status == "False" {
+			if c.Reason == "ScalingDisabled" {
+				return "Inactive"
+			}
+			return "Degraded"
+		}
+	}
+	if desiredReplicas != currentReplicas {
+		return "Scaling"
+	}
+	for _, c := range conds {
+		if c.Type == "ScalingLimited" && c.Status == "True" && maxReplicas > 0 && currentReplicas >= maxReplicas {
+			return "AtMax"
+		}
+	}
+	if maxReplicas > 0 && currentReplicas >= maxReplicas && currentReplicas > minReplicas {
+		return "AtMax"
+	}
+	return "Active"
+}
+
 // ListEvents lists cluster events sorted most-recent first.
 func (d *Driver) ListEvents(ctx context.Context, namespace string) ([]driver.EventSummary, error) {
 	list, err := d.clientset.CoreV1().Events(nsParam(namespace)).List(ctx, metav1.ListOptions{})
@@ -1035,6 +1266,8 @@ func (d *Driver) resolveGVR(kind string) (schema.GroupVersionResource, bool, err
 		return corev1.SchemeGroupVersion.WithResource("secrets"), true, nil
 	case "persistentvolumeclaim", "pvc", "pvcs", "persistentvolumeclaims":
 		return corev1.SchemeGroupVersion.WithResource("persistentvolumeclaims"), true, nil
+	case "horizontalpodautoscaler", "horizontalpodautoscalers", "hpa", "hpas":
+		return autoscalingv2.SchemeGroupVersion.WithResource("horizontalpodautoscalers"), true, nil
 	case "namespace", "namespaces":
 		return corev1.SchemeGroupVersion.WithResource("namespaces"), false, nil
 	case "node", "nodes":

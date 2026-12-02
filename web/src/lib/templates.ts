@@ -1,3 +1,55 @@
+export function buildHpaYaml(opts: {
+  name: string
+  namespace: string
+  targetKind: string
+  targetName: string
+  minReplicas: number
+  maxReplicas: number
+  cpuUtilization?: number | null
+  memoryUtilization?: number | null
+}): string {
+  const blocks: string[] = []
+  if (opts.cpuUtilization && opts.cpuUtilization > 0) {
+    blocks.push(`    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: ${Math.round(opts.cpuUtilization)}`)
+  }
+  if (opts.memoryUtilization && opts.memoryUtilization > 0) {
+    blocks.push(`    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: ${Math.round(opts.memoryUtilization)}`)
+  }
+  if (blocks.length === 0) {
+    blocks.push(`    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70`)
+  }
+  return `apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ${opts.name}
+  namespace: ${opts.namespace}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: ${opts.targetKind}
+    name: ${opts.targetName}
+  minReplicas: ${Math.max(0, Math.round(opts.minReplicas))}
+  maxReplicas: ${Math.max(1, Math.round(opts.maxReplicas))}
+  metrics:
+${blocks.join('\n')}
+`
+}
+
 export interface CatalogTemplate {
   id: string
   title: string
@@ -219,6 +271,83 @@ spec:
     - name: http
       port: 8080
       targetPort: 8080
+`,
+  },
+  {
+    id: 'autoscaled-service',
+    title: 'Autoscaled API Stack (HPA v2)',
+    category: 'Automation',
+    badge: 'Deployment + Service + HPA',
+    version: 'autoscaling/v2',
+    description: 'Elastic web API configured with CPU/Memory requests and a HorizontalPodAutoscaler (2–8 replicas @ 70% CPU).',
+    accent: 'from-pink-500/20 to-violet-500/10 border-pink-500/30',
+    buildYaml: (ns) => `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: elastic-api
+  namespace: ${ns}
+  labels:
+    app: elastic-api
+    app.kubernetes.io/part-of: edge-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: elastic-api
+  template:
+    metadata:
+      labels:
+        app: elastic-api
+    spec:
+      containers:
+        - name: api
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: elastic-api
+  namespace: ${ns}
+  labels:
+    app.kubernetes.io/part-of: edge-platform
+spec:
+  selector:
+    app: elastic-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: elastic-api-hpa
+  namespace: ${ns}
+  labels:
+    app.kubernetes.io/part-of: edge-platform
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: elastic-api
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
 `,
   },
 ]

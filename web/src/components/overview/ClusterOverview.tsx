@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   ArrowRight,
   Box,
+  Clock,
   Cpu,
+  Gauge,
   Globe,
   HardDrive,
   Layers,
@@ -28,6 +30,7 @@ interface ClusterOverviewProps {
   history: TelemetryPoint[]
   dark: boolean
   onNavigate: (s: NavSection) => void
+  onOpenHPAs?: () => void
   onInspect: (res: InspectedResource) => void
 }
 
@@ -94,7 +97,7 @@ function SparkArea({ points, dataKey, stroke, fillId, fillColor }: { points: Tel
   )
 }
 
-export function ClusterOverview({ overview, pods, history, dark, onNavigate, onInspect }: ClusterOverviewProps) {
+export function ClusterOverview({ overview, pods, history, dark, onNavigate, onOpenHPAs, onInspect }: ClusterOverviewProps) {
   if (!overview) {
     return (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 animate-pulse">
@@ -117,12 +120,14 @@ export function ClusterOverview({ overview, pods, history, dark, onNavigate, onI
   const totalPods = Math.max(1, overview.pods.total)
 
   const inventoryTiles = [
-    { label: 'Deployments', val: `${overview.deploymentsReady}/${overview.deploymentsTotal}`, sub: 'Ready', icon: <Layers className="w-4 h-4 text-indigo-400" />, nav: 'workloads' as NavSection },
-    { label: 'StatefulSets', val: String(overview.statefulSets), sub: 'Ordered Apps', icon: <Box className="w-4 h-4 text-violet-400" />, nav: 'workloads' as NavSection },
-    { label: 'DaemonSets', val: String(overview.daemonSets), sub: 'Node Agents', icon: <Server className="w-4 h-4 text-fuchsia-400" />, nav: 'workloads' as NavSection },
-    { label: 'Services', val: String(overview.services), sub: 'Cluster Endpoints', icon: <Network className="w-4 h-4 text-emerald-400" />, nav: 'networking' as NavSection },
-    { label: 'Ingresses', val: String(overview.ingresses), sub: 'HTTP/TLS Routes', icon: <Globe className="w-4 h-4 text-cyan-400" />, nav: 'networking' as NavSection },
-    { label: 'Storage PVCs', val: String(overview.pvcs), sub: 'Persistent Claims', icon: <HardDrive className="w-4 h-4 text-orange-400" />, nav: 'storage' as NavSection },
+    { label: 'Deployments', val: `${overview.deploymentsReady}/${overview.deploymentsTotal}`, sub: 'Ready', icon: <Layers className="w-4 h-4 text-indigo-400" />, onClick: () => onNavigate('workloads') },
+    { label: 'StatefulSets', val: String(overview.statefulSets), sub: 'Ordered Apps', icon: <Box className="w-4 h-4 text-violet-400" />, onClick: () => onNavigate('workloads') },
+    { label: 'DaemonSets', val: String(overview.daemonSets), sub: 'Node Agents', icon: <Server className="w-4 h-4 text-fuchsia-400" />, onClick: () => onNavigate('workloads') },
+    { label: 'Autoscalers', val: String(overview.hpas ?? 0), sub: 'HPA Policies', icon: <Gauge className="w-4 h-4 text-pink-400" />, onClick: () => (onOpenHPAs ? onOpenHPAs() : onNavigate('workloads')) },
+    { label: 'Jobs & CronJobs', val: String(overview.jobs), sub: 'Batch Workloads', icon: <Clock className="w-4 h-4 text-amber-400" />, onClick: () => onNavigate('workloads') },
+    { label: 'Services', val: String(overview.services), sub: 'Cluster Endpoints', icon: <Network className="w-4 h-4 text-emerald-400" />, onClick: () => onNavigate('networking') },
+    { label: 'Ingresses', val: String(overview.ingresses), sub: 'HTTP/TLS Routes', icon: <Globe className="w-4 h-4 text-cyan-400" />, onClick: () => onNavigate('networking') },
+    { label: 'Storage PVCs', val: String(overview.pvcs), sub: 'Persistent Claims', icon: <HardDrive className="w-4 h-4 text-orange-400" />, onClick: () => onNavigate('storage') },
   ]
 
   return (
@@ -264,7 +269,7 @@ export function ClusterOverview({ overview, pods, history, dark, onNavigate, onI
           {inventoryTiles.map((tile) => (
             <button
               key={tile.label}
-              onClick={() => onNavigate(tile.nav)}
+              onClick={tile.onClick}
               className={`${cardCls} p-4 text-left hover:border-cyan-500/45 hover:-translate-y-0.5 cursor-pointer group`}
             >
               <div className="flex items-center justify-between mb-2">

@@ -229,6 +229,19 @@ func (s *Server) handleListPVCs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, filterByNamespace(items, u, func(x driver.PVCSummary) string { return x.Namespace }))
 }
 
+func (s *Server) handleListHPAs(w http.ResponseWriter, r *http.Request) {
+	u, ns, ok := s.requireNamespaceRead(w, r, queryNamespace(r))
+	if !ok {
+		return
+	}
+	items, err := s.active().ListHPAs(r.Context(), scopeQueryNamespace(u, ns))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, filterByNamespace(items, u, func(x driver.HPASummary) string { return x.Namespace }))
+}
+
 func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	u, ns, ok := s.requireNamespaceRead(w, r, queryNamespace(r))
 	if !ok {

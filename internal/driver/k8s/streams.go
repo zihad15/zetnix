@@ -139,7 +139,7 @@ func (d *Driver) Watch(ctx context.Context, namespace string) (<-chan driver.Wat
 		}
 	}
 
-	wg.Add(3)
+	wg.Add(4)
 	go watchLoop("Pod", func() (watch.Interface, error) {
 		rv := ""
 		if l, err := d.clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{Limit: 1}); err == nil {
@@ -153,6 +153,13 @@ func (d *Driver) Watch(ctx context.Context, namespace string) (<-chan driver.Wat
 			rv = l.ResourceVersion
 		}
 		return d.clientset.AppsV1().Deployments(ns).Watch(ctx, metav1.ListOptions{ResourceVersion: rv, AllowWatchBookmarks: true})
+	})
+	go watchLoop("HorizontalPodAutoscaler", func() (watch.Interface, error) {
+		rv := ""
+		if l, err := d.clientset.AutoscalingV2().HorizontalPodAutoscalers(ns).List(ctx, metav1.ListOptions{Limit: 1}); err == nil {
+			rv = l.ResourceVersion
+		}
+		return d.clientset.AutoscalingV2().HorizontalPodAutoscalers(ns).Watch(ctx, metav1.ListOptions{ResourceVersion: rv, AllowWatchBookmarks: true})
 	})
 	go watchLoop("Event", func() (watch.Interface, error) {
 		rv := ""

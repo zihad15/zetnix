@@ -8,7 +8,7 @@ import (
 )
 
 // Version is the Zetnix release version (overrideable at build time via -ldflags).
-var Version = "1.5.0"
+var Version = "1.6.0"
 
 // Config holds runtime configuration for the Zetnix server.
 type Config struct {

@@ -98,6 +98,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/configmaps", s.handleListConfigMaps)
 	s.mux.HandleFunc("GET /api/v1/secrets", s.handleListSecrets)
 	s.mux.HandleFunc("GET /api/v1/pvcs", s.handleListPVCs)
+	s.mux.HandleFunc("GET /api/v1/hpas", s.handleListHPAs)
 	s.mux.HandleFunc("GET /api/v1/events", s.handleListEvents)
 
 	// Resource actions & YAML Studio

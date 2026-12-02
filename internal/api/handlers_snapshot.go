@@ -24,6 +24,7 @@ type clusterSnapshot struct {
 	ConfigMaps   []driver.ConfigMapSummary `json:"configMaps"`
 	Secrets      []driver.SecretSummary    `json:"secrets"`
 	PVCs         []driver.PVCSummary       `json:"pvcs"`
+	HPAs         []driver.HPASummary       `json:"hpas"`
 	Events       []driver.EventSummary     `json:"events"`
 	PortForwards []driver.PortForwardRule  `json:"portForwards"`
 	Errors       []string                  `json:"errors,omitempty"`
@@ -50,6 +51,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		ConfigMaps: []driver.ConfigMapSummary{},
 		Secrets:    []driver.SecretSummary{},
 		PVCs:       []driver.PVCSummary{},
+		HPAs:       []driver.HPASummary{},
 		Events:     []driver.EventSummary{},
 	}
 
@@ -64,7 +66,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var wg sync.WaitGroup
-	wg.Add(11)
+	wg.Add(12)
 
 	go func() {
 		defer wg.Done()
@@ -179,6 +181,17 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		defer wg.Done()
+		v, err := drv.ListHPAs(ctx, fetchNS)
+		if err != nil {
+			addErr("hpas", err)
+			return
+		}
+		if v != nil {
+			snap.HPAs = v
+		}
+	}()
+	go func() {
+		defer wg.Done()
 		v, err := drv.ListEvents(ctx, fetchNS)
 		if err != nil {
 			addErr("events", err)
@@ -199,6 +212,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	snap.ConfigMaps = filterByNamespace(snap.ConfigMaps, u, func(x driver.ConfigMapSummary) string { return x.Namespace })
 	snap.Secrets = filterByNamespace(snap.Secrets, u, func(x driver.SecretSummary) string { return x.Namespace })
 	snap.PVCs = filterByNamespace(snap.PVCs, u, func(x driver.PVCSummary) string { return x.Namespace })
+	snap.HPAs = filterByNamespace(snap.HPAs, u, func(x driver.HPASummary) string { return x.Namespace })
 	snap.Events = filterByNamespace(snap.Events, u, func(x driver.EventSummary) string { return x.Namespace })
 	if s.forwards != nil {
 		snap.PortForwards = filterByNamespace(s.forwards.List(), u, func(x driver.PortForwardRule) string { return x.Namespace })
@@ -206,7 +220,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		snap.PortForwards = []driver.PortForwardRule{}
 	}
 
-	snap.Overview = buildOverviewFromData(ns, snap.Namespaces, snap.Nodes, snap.Pods, snap.Workloads, snap.Services, snap.Ingresses, snap.PVCs, snap.Events, snap.Cluster.MetricsAvailable)
+	snap.Overview = buildOverviewFromData(ns, snap.Namespaces, snap.Nodes, snap.Pods, snap.Workloads, snap.Services, snap.Ingresses, snap.PVCs, snap.HPAs, snap.Events, snap.Cluster.MetricsAvailable)
 	snap.Topology = topology.BuildFromData(ns, snap.Workloads, snap.Pods, snap.Services, snap.Ingresses, snap.PVCs)
 
 	writeJSON(w, http.StatusOK, snap)
@@ -221,6 +235,7 @@ func buildOverviewFromData(
 	services []driver.ServiceSummary,
 	ingresses []driver.IngressSummary,
 	pvcs []driver.PVCSummary,
+	hpas []driver.HPASummary,
 	events []driver.EventSummary,
 	clusterMetricsAvail bool,
 ) *driver.ClusterOverview {
@@ -231,6 +246,7 @@ func buildOverviewFromData(
 		Services:        len(services),
 		Ingresses:       len(ingresses),
 		PVCs:            len(pvcs),
+		HPAs:            len(hpas),
 		RecentEvents:    []driver.EventSummary{},
 		UpdatedAt:       time.Now().UTC(),
 	}
@@ -356,6 +372,10 @@ func (s *Server) buildScopedOverview(ctx context.Context, u auth.User, ns string
 	if err != nil {
 		return nil, err
 	}
+	hpas, err := drv.ListHPAs(ctx, fetchNS)
+	if err != nil {
+		hpas = []driver.HPASummary{}
+	}
 	events, err := drv.ListEvents(ctx, fetchNS)
 	if err != nil {
 		return nil, err
@@ -367,8 +387,9 @@ func (s *Server) buildScopedOverview(ctx context.Context, u auth.User, ns string
 	services = filterByNamespace(services, u, func(x driver.ServiceSummary) string { return x.Namespace })
 	ingresses = filterByNamespace(ingresses, u, func(x driver.IngressSummary) string { return x.Namespace })
 	pvcs = filterByNamespace(pvcs, u, func(x driver.PVCSummary) string { return x.Namespace })
+	hpas = filterByNamespace(hpas, u, func(x driver.HPASummary) string { return x.Namespace })
 	events = filterByNamespace(events, u, func(x driver.EventSummary) string { return x.Namespace })
 
 	st := s.manager.Status(ctx)
-	return buildOverviewFromData(ns, namespaces, nil, pods, workloads, services, ingresses, pvcs, events, st.MetricsAvailable), nil
+	return buildOverviewFromData(ns, namespaces, nil, pods, workloads, services, ingresses, pvcs, hpas, events, st.MetricsAvailable), nil
 }

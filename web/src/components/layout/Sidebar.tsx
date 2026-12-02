@@ -54,7 +54,7 @@ export function Sidebar({
   const adminNav: { id: NavSection; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'overview', label: 'Command Center', icon: <Activity className="w-4 h-4" /> },
     { id: 'topology', label: 'Topology Mesh', icon: <GitBranch className="w-4 h-4" /> },
-    { id: 'workloads', label: 'Workloads', icon: <Layers className="w-4 h-4" />, badge: counts?.workloads },
+    { id: 'workloads', label: 'Workloads & HPA', icon: <Layers className="w-4 h-4" />, badge: counts?.workloads },
     { id: 'pods', label: 'Pods & Shells', icon: <Box className="w-4 h-4" />, badge: counts?.pods },
     { id: 'networking', label: 'Services & Routes', icon: <Network className="w-4 h-4" /> },
     { id: 'storage', label: 'Storage & Secrets', icon: <HardDrive className="w-4 h-4" /> },
@@ -68,7 +68,7 @@ export function Sidebar({
   const devNav: { id: NavSection; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'topology', label: 'App Topology', icon: <GitBranch className="w-4 h-4" /> },
     ...(canWrite ? [{ id: 'catalog' as const, label: 'Developer Catalog', icon: <Sparkles className="w-4 h-4" /> }] : []),
-    { id: 'workloads', label: 'Deployments', icon: <Boxes className="w-4 h-4" />, badge: counts?.workloads },
+    { id: 'workloads', label: 'Workloads & HPA', icon: <Boxes className="w-4 h-4" />, badge: counts?.workloads },
     { id: 'pods', label: canWrite ? 'Pods & Logs' : 'Pods & Read Logs', icon: <Terminal className="w-4 h-4" />, badge: counts?.pods },
     { id: 'networking', label: 'Routes & Ingress', icon: <Network className="w-4 h-4" /> },
     { id: 'storage', label: 'Config & Volumes', icon: <HardDrive className="w-4 h-4" /> },
@@ -105,7 +105,7 @@ export function Sidebar({
                   ZETNIX
                 </span>
                 <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/25">
-                  v1.5.0
+                  v1.6.0
                 </span>
               </div>
               <p className={`text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Kubernetes Control Plane</p>

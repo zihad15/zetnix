@@ -7,6 +7,7 @@ import type {
   ClusterStatus,
   ConfigMapSummary,
   EventSummary,
+  HPASummary,
   IngressSummary,
   InspectedResource,
   NamespaceSummary,
@@ -114,7 +115,9 @@ export default function App() {
   const [configMaps, setConfigMaps] = useState<ConfigMapSummary[]>([])
   const [secrets, setSecrets] = useState<SecretSummary[]>([])
   const [pvcs, setPvcs] = useState<PVCSummary[]>([])
+  const [hpas, setHpas] = useState<HPASummary[]>([])
   const [events, setEvents] = useState<EventSummary[]>([])
+  const [workloadsKindFilter, setWorkloadsKindFilter] = useState('all')
   const [portForwards, setPortForwards] = useState<PortForwardRule[]>([])
 
   const [history, setHistory] = useState<{ ts: string; cpuPct: number; memPct: number }[]>([])
@@ -199,6 +202,7 @@ export default function App() {
         setConfigMaps(Array.isArray(snap.configMaps) ? snap.configMaps : [])
         setSecrets(Array.isArray(snap.secrets) ? snap.secrets : [])
         setPvcs(Array.isArray(snap.pvcs) ? snap.pvcs : [])
+        setHpas(Array.isArray(snap.hpas) ? snap.hpas : [])
         setEvents(Array.isArray(snap.events) ? snap.events : [])
         setPortForwards(Array.isArray(snap.portForwards) ? snap.portForwards : [])
         if (snap.overview) {
@@ -313,6 +317,10 @@ export default function App() {
     () => (filterUserScope ? pvcs.filter((p) => !SYSTEM_NAMESPACES.has(p.namespace)) : pvcs),
     [pvcs, filterUserScope],
   )
+  const visibleHpas = useMemo(
+    () => (filterUserScope ? hpas.filter((h) => !SYSTEM_NAMESPACES.has(h.namespace)) : hpas),
+    [hpas, filterUserScope],
+  )
   const visibleEvents = useMemo(
     () => (filterUserScope ? events.filter((e) => !SYSTEM_NAMESPACES.has(e.namespace)) : events),
     [events, filterUserScope],
@@ -350,6 +358,7 @@ export default function App() {
     setConfigMaps([])
     setSecrets([])
     setPvcs([])
+    setHpas([])
     setEvents([])
     setPortForwards([])
     setHistory([])
@@ -404,7 +413,7 @@ export default function App() {
             <ZetnixLogo size={34} live={false} />
             <div>
               <div className="font-extrabold text-base tracking-tight bg-gradient-to-r from-cyan-400 via-blue-400 to-violet-400 bg-clip-text text-transparent">
-                ZETNIX v1.5.0
+                ZETNIX v1.6.0
               </div>
               <div className="text-xs text-slate-400">Protected Kubernetes Console</div>
             </div>
@@ -543,7 +552,14 @@ export default function App() {
               pods={visiblePods}
               history={history}
               dark={dark}
-              onNavigate={setSection}
+              onNavigate={(next) => {
+                if (next === 'workloads') setWorkloadsKindFilter('all')
+                setSection(next)
+              }}
+              onOpenHPAs={() => {
+                setWorkloadsKindFilter('HPA')
+                setSection('workloads')
+              }}
               onInspect={setInspected}
             />
           )}
@@ -557,6 +573,14 @@ export default function App() {
               mode={section}
               workloads={visibleWorkloads}
               pods={visiblePods}
+              hpas={visibleHpas}
+              metricsAvailable={overview?.metricsAvailable ?? cluster?.metricsAvailable ?? true}
+              kindFilter={workloadsKindFilter}
+              onKindFilterChange={setWorkloadsKindFilter}
+              onCreateManifest={(yamlTemplate) => {
+                setCreateYamlDraft(yamlTemplate)
+                setCreateYamlOpen(true)
+              }}
               dark={dark}
               canWrite={canWrite}
               onInspect={setInspected}
@@ -648,6 +672,7 @@ export default function App() {
         configMaps={configMaps}
         secrets={secrets}
         pvcs={pvcs}
+        hpas={hpas}
         portForwards={portForwards}
         canWrite={canWrite}
         onClose={() => setInspected(null)}
@@ -656,6 +681,10 @@ export default function App() {
           loadAll(activeNS)
         }}
         onInspect={setInspected}
+        onCreateManifest={(yamlTemplate) => {
+          setCreateYamlDraft(yamlTemplate)
+          setCreateYamlOpen(true)
+        }}
       />
 
       <ClusterModal
@@ -686,10 +715,18 @@ export default function App() {
         onClose={() => setPaletteOpen(false)}
         pods={visiblePods}
         workloads={visibleWorkloads}
+        hpas={visibleHpas}
         services={visibleServices}
         isAdmin={isAdmin}
         canWrite={canWrite}
-        onNavigate={setSection}
+        onNavigate={(next) => {
+          if (next === 'workloads') setWorkloadsKindFilter('all')
+          setSection(next)
+        }}
+        onOpenHPAs={() => {
+          setWorkloadsKindFilter('HPA')
+          setSection('workloads')
+        }}
         onInspect={setInspected}
       />
 

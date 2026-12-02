@@ -3,6 +3,7 @@ import {
   ArrowRightLeft,
   Copy,
   FileCode2,
+  Gauge,
   Globe,
   HardDrive,
   Info,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react'
 import type {
   ConfigMapSummary,
+  HPASummary,
   IngressSummary,
   InspectedResource,
   NodeSummary,
@@ -31,6 +33,7 @@ import type {
   WorkloadSummary,
 } from '../../types/k8s'
 import { api, formatAge, formatCores, formatMemoryMiB } from '../../lib/api'
+import { buildHpaYaml } from '../../lib/templates'
 import { KindBadge, StatusBadge } from '../shared/StatusBadge'
 import { LogViewer } from './LogViewer'
 import { WebTerminal } from './WebTerminal'
@@ -46,11 +49,13 @@ interface ResourceDrawerProps {
   configMaps: ConfigMapSummary[]
   secrets: SecretSummary[]
   pvcs: PVCSummary[]
+  hpas?: HPASummary[]
   portForwards?: PortForwardRule[]
   canWrite?: boolean
   onClose: () => void
   onChanged: (notice: string) => void
   onInspect: (res: InspectedResource) => void
+  onCreateManifest?: (yaml: string) => void
 }
 
 function LabelChips({ labels }: { labels?: Record<string, string> }) {
@@ -83,11 +88,13 @@ export function ResourceDrawer({
   configMaps,
   secrets,
   pvcs,
+  hpas = [],
   portForwards = [],
   canWrite = true,
   onClose,
   onChanged,
   onInspect,
+  onCreateManifest,
 }: ResourceDrawerProps) {
   const [tab, setTab] = useState<'details' | 'logs' | 'terminal' | 'yaml'>('details')
   const [yamlText, setYamlText] = useState('')
@@ -139,6 +146,18 @@ export function ResourceDrawer({
     resource?.kind === 'PersistentVolumeClaim'
       ? pvcs.find((p) => p.namespace === resource.namespace && p.name === resource.name)
       : undefined
+  const matchedHPA =
+    resource?.kind === 'HorizontalPodAutoscaler' || resource?.kind === 'HPA'
+      ? hpas.find((h) => h.namespace === resource.namespace && h.name === resource.name)
+      : undefined
+  const attachedHPA = matchedWorkload
+    ? hpas.find(
+        (h) =>
+          h.namespace === matchedWorkload.namespace &&
+          h.targetKind.toLowerCase() === matchedWorkload.kind.toLowerCase() &&
+          h.targetName === matchedWorkload.name,
+      )
+    : undefined
 
   const childPods = matchedWorkload
     ? pods.filter((p) => {
@@ -235,6 +254,7 @@ export function ResourceDrawer({
               {matchedWorkload && <StatusBadge status={matchedWorkload.status} />}
               {matchedNode && <StatusBadge status={matchedNode.status} />}
               {matchedPVC && <StatusBadge status={matchedPVC.status} />}
+              {matchedHPA && <StatusBadge status={matchedHPA.status} />}
             </div>
             <h2 className="text-base sm:text-lg font-bold text-slate-100 truncate mt-1 font-mono">{resource.name}</h2>
           </div>
@@ -437,6 +457,74 @@ export function ResourceDrawer({
                       <div className="text-sm font-mono font-bold text-slate-100 mt-1">{formatAge(matchedWorkload.createdAt)}</div>
                     </div>
                   </div>
+
+                  {(attachedHPA || ((matchedWorkload.kind === 'Deployment' || matchedWorkload.kind === 'StatefulSet') && canWrite && onCreateManifest)) && (
+                    <div className="p-3.5 rounded-xl bg-[#0d1424] border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs">
+                        <Gauge className="w-4 h-4 text-pink-400 shrink-0" />
+                        {attachedHPA ? (
+                          <span>
+                            Autoscaled by{' '}
+                            <button
+                              onClick={() =>
+                                onInspect({
+                                  kind: 'HorizontalPodAutoscaler',
+                                  namespace: attachedHPA.namespace,
+                                  name: attachedHPA.name,
+                                  raw: attachedHPA,
+                                })
+                              }
+                              className="font-mono font-bold text-pink-300 hover:underline cursor-pointer"
+                            >
+                              {attachedHPA.name}
+                            </button>{' '}
+                            <span className="font-mono text-slate-400">
+                              ({attachedHPA.minReplicas}–{attachedHPA.maxReplicas} replicas • {(attachedHPA.metrics || []).map((m) => `${m.name} ${m.current || '—'}/${m.target}`).join(', ')})
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">No HorizontalPodAutoscaler attached to this workload.</span>
+                        )}
+                      </div>
+                      {attachedHPA ? (
+                        <button
+                          onClick={() =>
+                            onInspect({
+                              kind: 'HorizontalPodAutoscaler',
+                              namespace: attachedHPA.namespace,
+                              name: attachedHPA.name,
+                              raw: attachedHPA,
+                            })
+                          }
+                          className="text-xs font-semibold text-pink-400 hover:text-pink-300 cursor-pointer"
+                        >
+                          Inspect HPA →
+                        </button>
+                      ) : (
+                        canWrite &&
+                        onCreateManifest && (
+                          <button
+                            onClick={() => {
+                              onCreateManifest(
+                                buildHpaYaml({
+                                  name: `${matchedWorkload.name}-hpa`,
+                                  namespace: matchedWorkload.namespace,
+                                  targetKind: matchedWorkload.kind,
+                                  targetName: matchedWorkload.name,
+                                  minReplicas: Math.max(1, matchedWorkload.desiredReplicas || 2),
+                                  maxReplicas: Math.max(4, (matchedWorkload.desiredReplicas || 2) * 3),
+                                  cpuUtilization: 70,
+                                }),
+                              )
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-pink-500/15 hover:bg-pink-500/25 border border-pink-500/35 text-xs font-semibold text-pink-300 cursor-pointer"
+                          >
+                            + Attach HPA
+                          </button>
+                        )
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
@@ -844,7 +932,105 @@ export function ResourceDrawer({
                 </div>
               )}
 
-              {!matchedPod && !matchedWorkload && !matchedNode && !matchedService && !matchedIngress && !matchedConfigMap && !matchedSecret && !matchedPVC && (
+              {matchedHPA && (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div
+                      onClick={() => onInspect({ kind: matchedHPA.targetKind, namespace: matchedHPA.namespace, name: matchedHPA.targetName })}
+                      className="p-3 rounded-xl bg-[#0d1424] border border-slate-800 hover:border-cyan-500/40 cursor-pointer"
+                    >
+                      <div className="text-[11px] text-slate-400">Scale Target</div>
+                      <div className="text-xs font-mono font-bold text-cyan-300 mt-1 truncate">
+                        {matchedHPA.targetKind}/{matchedHPA.targetName}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[#0d1424] border border-slate-800">
+                      <div className="text-[11px] text-slate-400">Min – Max</div>
+                      <div className="text-sm font-mono font-bold text-slate-100 mt-1">
+                        {matchedHPA.minReplicas} – {matchedHPA.maxReplicas}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[#0d1424] border border-slate-800">
+                      <div className="text-[11px] text-slate-400">Current / Desired</div>
+                      <div className="text-sm font-mono font-bold text-pink-300 mt-1">
+                        {matchedHPA.currentReplicas} / {matchedHPA.desiredReplicas}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[#0d1424] border border-slate-800">
+                      <div className="text-[11px] text-slate-400">Last Scale / Age</div>
+                      <div className="text-xs font-mono font-bold text-slate-100 mt-1">
+                        {matchedHPA.lastScaleTime ? `${formatAge(matchedHPA.lastScaleTime)} ago` : 'Never'} • {formatAge(matchedHPA.createdAt)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2 flex items-center gap-1.5">
+                      <Gauge className="w-3.5 h-3.5 text-pink-400" />
+                      Autoscaling Metrics ({(matchedHPA.metrics || []).length})
+                    </h3>
+                    <div className="space-y-2.5">
+                      {(matchedHPA.metrics || []).map((m, idx) => {
+                        const curPct = m.current?.endsWith('%') ? Number(m.current.slice(0, -1)) : NaN
+                        const tgtPct = m.target?.endsWith('%') ? Number(m.target.slice(0, -1)) : NaN
+                        const hasPct = Number.isFinite(curPct) && Number.isFinite(tgtPct) && tgtPct > 0
+                        const ratio = hasPct ? Math.min(100, Math.round((curPct / tgtPct) * 100)) : 0
+                        return (
+                          <div key={`${m.name}-${idx}`} className="p-3.5 rounded-xl bg-[#0d1424] border border-slate-800 space-y-2">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-mono font-bold text-slate-100">
+                                {m.name} <span className="text-[11px] font-normal text-slate-400">({m.type})</span>
+                              </span>
+                              <span className="font-mono">
+                                Current: <b className="text-cyan-300">{m.current || '—'}</b> / Target: <b className="text-pink-300">{m.target}</b>
+                              </span>
+                            </div>
+                            {hasPct && (
+                              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                                <div
+                                  style={{ width: `${ratio}%` }}
+                                  className={`h-full transition-all duration-500 ${
+                                    curPct >= tgtPct ? 'bg-amber-400' : 'bg-gradient-to-r from-cyan-400 to-pink-400'
+                                  }`}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {matchedHPA.conditions && matchedHPA.conditions.length > 0 && (
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">HPA Conditions</h3>
+                      <div className="space-y-2">
+                        {matchedHPA.conditions.map((c) => (
+                          <div key={c.type} className="p-3 rounded-xl bg-[#0d1424] border border-slate-800 space-y-1 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-slate-200">{c.type}</span>
+                              <span
+                                className={`font-mono px-2 py-0.5 rounded-full text-[11px] ${
+                                  (c.type === 'ScalingLimited' ? c.status === 'False' : c.status === 'True')
+                                    ? 'bg-emerald-500/15 text-emerald-300'
+                                    : 'bg-amber-500/15 text-amber-300'
+                                }`}
+                              >
+                                {c.status} {c.reason ? `• ${c.reason}` : ''}
+                              </span>
+                            </div>
+                            {c.message && <p className="text-[11px] text-slate-400 leading-relaxed">{c.message}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <LabelChips labels={matchedHPA.labels} />
+                </>
+              )}
+
+              {!matchedPod && !matchedWorkload && !matchedNode && !matchedService && !matchedIngress && !matchedConfigMap && !matchedSecret && !matchedPVC && !matchedHPA && (
                 <div className="p-4 rounded-xl bg-[#0d1424] border border-slate-800">
                   <div className="text-xs text-slate-400 mb-2">Resource Snapshot</div>
                   <pre className="text-xs font-mono text-cyan-100 overflow-auto max-h-96">

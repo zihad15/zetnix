@@ -70,6 +70,7 @@ export interface ClusterOverview {
   services: number
   ingresses: number
   pvcs: number
+  hpas?: number
   pods: PodPhaseCounts
   usage: ResourceUsage
   metricsAvailable: boolean
@@ -230,6 +231,37 @@ export interface PVCSummary {
   createdAt: string
 }
 
+export interface HPAMetricSummary {
+  type: string
+  name: string
+  target: string
+  current?: string
+}
+
+export interface HPACondition {
+  type: string
+  status: string
+  reason?: string
+  message?: string
+}
+
+export interface HPASummary {
+  name: string
+  namespace: string
+  targetKind: string
+  targetName: string
+  minReplicas: number
+  maxReplicas: number
+  currentReplicas: number
+  desiredReplicas: number
+  status: string
+  metrics: HPAMetricSummary[]
+  conditions?: HPACondition[]
+  labels?: Record<string, string>
+  lastScaleTime?: string
+  createdAt: string
+}
+
 export interface WatchEvent {
   eventType: string
   kind: string
@@ -338,6 +370,7 @@ export interface ClusterSnapshot {
   configMaps: ConfigMapSummary[]
   secrets: SecretSummary[]
   pvcs: PVCSummary[]
+  hpas?: HPASummary[]
   events: EventSummary[]
   portForwards?: PortForwardRule[]
   errors?: string[]
